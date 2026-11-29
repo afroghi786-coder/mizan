@@ -684,7 +684,7 @@ export async function updateProduct(id: string, p: any) {
     return;
   }
 
-  const payload = { id, code, p };
+  const payload = { ...p, id, code };
   if (await serverBusinessAllowed()) {
     try { await lib.updateProduct(id, p); } catch { await enqueue('updateProduct', payload); }
   } else {
@@ -784,7 +784,7 @@ async function _localUpsertSale(payload: any) {
       shipping: payload.shipping || '',
       date_factor: it.dateFactor || it.date_factor || baseDate,
       date_reg: it.dateReg || it.date_reg || baseDate,
-      description: it.description || '',
+      description: it.description || (idx === 0 ? (payload.note || payload.description || '') : (payload.note || '')),
       _pending: true,
     }));
     await setLocal('sales', [...filtered, ...rows]);
@@ -1041,7 +1041,7 @@ async function computeLocalInventory() {
             price_unit: Number(r.priceUnit) || 0,
             payment: Number(r.payment) || 0,
             total: (Number(r.quantity) || 0) * (Number(r.priceUnit) || 0),
-            description: r.description || '',
+            description: r.description || item.payload.note || item.payload.description || '',
             date_factor: r.dateFactor || template.date_factor,
             date_reg: r.dateReg || template.date_reg
           });
@@ -2137,7 +2137,7 @@ export async function getInvoiceDetail(invoiceNumber: string, type?: string) {
             return Number(p.paymentAmount ?? p.payment ?? p.paid) || 0;
           })(),
           deposit_date: idx === 0 ? (p.paymentDate || p.depositDate || it.depositDate || '') : '',
-          description: it.description || '',
+          description: it.description || (idx === 0 ? (p.note || p.description || '') : (p.note || '')),
           date_factor: String(p.invoiceDate || p.purchaseDate || p.factorDate || p.date || new Date(item.ts).toISOString()).slice(0, 10).replace(/-/g, '/'),
           date_reg: String(p.invoiceDate || p.purchaseDate || p.factorDate || p.date || new Date(item.ts).toISOString()).slice(0, 19).replace('T', ' ').replace(/-/g, '/'),
           _pending: true,
@@ -2484,7 +2484,7 @@ export async function createFxTrade(p: any): Promise<any> {
       const { error } = await lib.supabase.from('fx_trades').insert({
         from_currency: p.from_currency, to_currency: p.to_currency,
         from_qty: p.from_qty, to_qty: p.to_qty, rate: p.rate || 0,
-        description: p.description || '', local_id: item.local_id,
+        description: p.description || p.note || '', local_id: item.local_id,
       });
       if (error) throw error;
     } catch { await enqueue('createFxTrade', p); }
@@ -3799,7 +3799,7 @@ export async function getLedgerData(): Promise<any[]> {
       acc.transactions.push({ ...common, type: 'purchase', qty, priceUnit: price, lineTotal: total, debit: 0, credit: total, discount: Number(p.discount) || 0, discount_amount: (Number(p._row_discount_amount) || 0) + (Number(p._invoice_discount_share) || 0), invoice_discount: Number(p.invoice_discount) || 0 });
     }
     if (payment > 0) {
-      acc.transactions.push({ ...common, type: 'payment_sent', qty: 0, priceUnit: 0, lineTotal: payment, debit: payment, credit: 0, description: 'پرداخت به تأمین‌کننده' });
+      acc.transactions.push({ ...common, type: 'payment_sent', qty: 0, priceUnit: 0, lineTotal: payment, debit: payment, credit: 0, description: (p.description || p.note || '').trim() || 'پرداخت به تأمین‌کننده' });
     }
   });
 

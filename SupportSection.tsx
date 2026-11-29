@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet, TextInput, Alert,
 import { checkLicense, LicenseInfo } from './license';
 import { getQueueCount } from './lib.offline';
 import LicenseRequest from './LicenseRequest';
+import OfflineLicenseBox from './OfflineLicenseBox';
 import { createSupportTicket, getMySupportTickets, flushSupportQueue, getSupportQueueCount, getSupportUnreadCount, getSupportUnreadCountsByTicket } from './lib.support';
 import { getSupportSettings, SupportSettings } from './lib.supportSettings';
 import { pollSupportUserNotifications } from './lib.supportNotify';
@@ -95,6 +96,7 @@ export default function SupportSection({ showToast, initialTicketId }: any) {
         <TouchableOpacity style={st.btn} onPress={() => setShowRequest(true)}>
           <Text style={st.btnTxt}>📩 درخواست تمدید لایسنس</Text>
         </TouchableOpacity>
+        <OfflineLicenseBox showToast={showToast} onActivated={() => { load(); }} />
       </View>
 
       <View style={st.card}>

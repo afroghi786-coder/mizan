@@ -1,3 +1,4 @@
+import { saveAuthCache, tryOfflineLogin, saveOfflineSession, getOfflineSession, clearOfflineSession } from './lib.auth.offline';
 import { __clearSeen } from "./lib.storage";
 import { startGlobalBotWorker } from './lib.bot.worker';
 import DashboardScreen from './components/DashboardScreen';
@@ -1154,15 +1155,55 @@ export default function App() {
           }
           await setDeviceLock(session.user.id);
         }
+        if (!session?.user?.id) {
+          try {
+            const off = await getOfflineSession();
+            if (off) {
+              const fake: any = { user: { id: off.user_id, email: off.email }, access_token: 'offline', token_type: 'offline' };
+              setStorageUserId(off.user_id);
+              setSession(fake);
+              setLoading(false);
+              clearTimeout(failsafe);
+              return;
+            }
+          } catch {}
+        }
+        if (!session?.user?.id) {
+          try {
+            const off = await getOfflineSession();
+            if (off) {
+              const fake = { user: { id: off.user_id, email: off.email }, access_token: 'offline', token_type: 'offline' };
+              setStorageUserId(off.user_id);
+              setSession(fake);
+              setLoading(false);
+              clearTimeout(failsafe);
+              return;
+            }
+          } catch {}
+        }
         setStorageUserId(session?.user?.id || '');
         setSession(session);
         setLoading(false);
         clearTimeout(failsafe);
       })
 
-      .catch(() => { setLoading(false); clearTimeout(failsafe); });
+      .catch(async () => {
+        try {
+          const off = await getOfflineSession();
+          if (off) {
+            const fake: any = { user: { id: off.user_id, email: off.email }, access_token: 'offline', token_type: 'offline' };
+            setStorageUserId(off.user_id);
+            setSession(fake);
+          }
+        } catch {}
+        setLoading(false);
+        clearTimeout(failsafe);
+      });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_e, s) => {
+      if (!s?.user?.id) {
+        try { const _off = await getOfflineSession(); if (_off) return; } catch {}
+      }
       if (s?.user?.id) {
         const chk = await canUseDevice(s.user.id);
         if (!chk.ok) {
@@ -7729,7 +7770,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
         entered_unit: 'base',
         entered_qty: Number(r.quantity) || 0,
 
-        description: r.description || '',
+        description: r.description || (!isSales ? (r.note || '') : ''),
 
         depositDate: r.deposit_date || '',
 
@@ -11502,21 +11543,35 @@ function LoginScreen({ showToast }: any) {
 
 
 
+      let _onlineOk = false;
       const { error: e1 } = await supabase.auth.signInWithPassword({ email: loginEmail, password: pass });
-
+      if (!e1) _onlineOk = true;
       if (e1) {
-
         const { error: e2 } = await supabase.auth.signUp({ email, password: pass });
-
         if (e2) throw e2;
-
         const { error: e3 } = await supabase.auth.signInWithPassword({ email, password: pass });
-
         if (e3) throw e3;
-
+        _onlineOk = true;
       }
-
-    } catch (e: any) { showToast(e.message || 'مشکلی پیش آمد', true); } finally { setLoading(false); }
+      if (_onlineOk) {
+        try { await saveAuthCache(loginEmail, pass); } catch {}
+        try { await clearOfflineSession(); } catch {}
+      }
+    } catch (e) {
+      try {
+        const off = await tryOfflineLogin(email.trim(), pass);
+        if (off.ok) {
+          try { await saveOfflineSession(off.email || email.trim(), off.user_id || ''); } catch {}
+          const _fake = { user: { id: off.user_id || ('local_' + email.trim()), email: off.email || email.trim() }, access_token: 'offline', token_type: 'offline' };
+          setStorageUserId(_fake.user.id);
+          setSession(_fake);
+          showToast('ورود آفلاین موفق');
+          return;
+        }
+        if (off.reason) { showToast(off.reason, true); return; }
+      } catch {}
+      showToast((e && e.message) || 'مشکلی پیش آمد', true);
+    } finally { setLoading(false); }
 
   };
 

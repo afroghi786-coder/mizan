@@ -1,0 +1,57 @@
+import { useState, useEffect } from 'react';
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { verifyOfflineLicense, getDeviceId } from './lib.license.offline';
+
+export default function OfflineLicenseBox({ showToast, onActivated }: any) {
+  const [code, setCode] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [devId, setDevId] = useState('');
+
+  useEffect(() => {
+    (async () => {
+      try { setDevId(await getDeviceId()); } catch {}
+    })();
+  }, []);
+
+  const activate = async () => {
+    if (!code.trim()) return showToast?.('لطفاً کد لایسنس را وارد کنید', true);
+    setLoading(true);
+    const r = await verifyOfflineLicense(code.trim());
+    setLoading(false);
+    if (r.valid) {
+      showToast?.('✅ لایسنس آفلاین فعال شد');
+      onActivated?.();
+    } else {
+      showToast?.(r.reason || 'لایسنس نامعتبر است', true);
+    }
+  };
+
+  return (
+    <View style={s.box}>
+      <Text style={s.title}>🔑 فعال‌سازی با لایسنس آفلاین</Text>
+      {devId ? <Text style={s.dev}>شناسه این دستگاه: {devId}</Text> : null}
+      <Text style={s.hint}>اگر لایسنس منقضی شده و اینترنت ندارید، کد لایسنس را از ادمین بگیرید و اینجا وارد کنید.</Text>
+      <TextInput
+        value={code}
+        onChangeText={setCode}
+        placeholder="MIZAN-LIC-v1..."
+        multiline
+        style={s.input}
+        placeholderTextColor="#64748b"
+      />
+      <TouchableOpacity onPress={activate} disabled={loading} style={[s.btn, loading && { opacity: 0.6 }]}>
+        {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>فعال‌سازی لایسنس</Text>}
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  box: { marginTop: 12, padding: 14, backgroundColor: '#1e293b', borderRadius: 10, borderWidth: 1, borderColor: '#334155', width: '100%' },
+  title: { color: '#e2e8f0', fontSize: 13, fontWeight: 'bold', marginBottom: 6, textAlign: 'right' },
+  dev: { color: '#86efac', fontSize: 10, marginBottom: 6, textAlign: 'right' },
+  hint: { color: '#94a3b8', fontSize: 11, marginBottom: 10, textAlign: 'right', lineHeight: 16 },
+  input: { backgroundColor: '#0f172a', color: '#e2e8f0', borderWidth: 1, borderColor: '#475569', borderRadius: 8, padding: 10, minHeight: 70, fontSize: 11, textAlignVertical: 'top' },
+  btn: { backgroundColor: '#7c3aed', padding: 12, borderRadius: 8, marginTop: 10, alignItems: 'center' },
+  btnTxt: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
+});

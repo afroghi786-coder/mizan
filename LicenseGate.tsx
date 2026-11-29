@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import { checkLicense, LicenseInfo } from './license';
 import LicenseRequest from './LicenseRequest';
+import OfflineLicenseBox from './OfflineLicenseBox';
 import { displayDateOnly } from './lib-date';
 
 // 🛡️ تولید اثر انگشت (Checksum) برای لایسنس
@@ -169,6 +170,8 @@ export default function LicenseGate({ children, showToast }: any) {
               <TouchableOpacity style={[s.btn, { backgroundColor: '#7c3aed', marginTop: 10 }]} onPress={() => setShowRequest(true)}>
                 <Text style={s.btnTxt}>📩 درخواست لایسنس</Text>
               </TouchableOpacity>
+              {/* OFFLINE_LICENSE_BOX */}
+              <OfflineLicenseBox showToast={showToast} onActivated={() => { setShowRequest(false); check(); }} />
             </>
           )}
         </View>

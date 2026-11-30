@@ -55,17 +55,25 @@ async function api(token, method, body) {
 }
 
 async function botSend(token, chatId, text, keypad) {
-  const body = { chat_id: chatId, text: text || '' };
+  const safeText = String(text || '').trim() || 'پیام';
+  const body = { chat_id: chatId, text: safeText };
+  let hasKeypad = false;
   if (keypad && Array.isArray(keypad.rows)) {
     const rows = keypad.rows
-      .map((r) => ({ buttons: (Array.isArray(r.buttons) ? r.buttons : [])
-        .map((b) => { const l = String(b.button_text || b.text || '').trim(); return l ? { button_text: l.slice(0, 30) } : null; })
+      .map((r, rIdx) => ({ buttons: (Array.isArray(r.buttons) ? r.buttons : [])
+        .map((b, bIdx) => { const l = String(b.button_text || b.text || '').trim(); return l ? { id: String(b.id || b.value || (rIdx + '_' + bIdx)).slice(0, 32), type: 'Simple', button_text: l.slice(0, 30) } : null; })
         .filter(Boolean) }))
       .filter((r) => r.buttons.length > 0);
-    if (rows.length) { body.chat_keypad = { rows }; body.chat_keypad_type = 'NEW'; }
+    if (rows.length) { body.chat_keypad = { rows }; body.chat_keypad_type = 'NEW'; hasKeypad = true; }
   }
-  const r = await api(token, 'sendMessage', body);
-  return r.ok ? String((r.data && (r.data.message_id || (r.data.result && r.data.result.message_id))) || '') : '';
+  let r = await api(token, 'sendMessage', body);
+  let badStatus = !r.ok || r.status === 'INVALID_INPUT' || r.status === 'ERROR';
+  if (badStatus && hasKeypad) {
+    r = await api(token, 'sendMessage', { chat_id: chatId, text: safeText });
+    badStatus = !r.ok || r.status === 'INVALID_INPUT' || r.status === 'ERROR';
+  }
+  console.log('[BOT_SEND]', chatId, 'ok='+(!badStatus), 'st='+r.status, !badStatus ? '' : JSON.stringify(r.data||{}).slice(0,160));
+  return !badStatus ? String((r.data && (r.data.message_id || (r.data.result && r.data.result.message_id))) || '') : '';
 }
 
 async function getCart(id) {
@@ -213,7 +221,7 @@ async function handle(t, id, text) {
       const n = parseInt(dig(raw), 10);
       const codes = Array.isArray(st.codes) ? st.codes : [];
       if (n >= 1 && n <= codes.length) {
-        let p = []; try { p = (await getProducts()) || []; } catch {}
+        let p = []; try { p = (await getProducts()) || []; console.log('[BOT_PROD] count='+p.length); } catch (pe) { console.log('[BOT_PROD_ERR]', pe && pe.message); }
         const pr = p.find((x) => String(x.code) === String(codes[n - 1]));
         if (pr) { await setState(id, { step: 'ask_qty', code: String(pr.code), name: String(pr.name), price: Number(pr.price || 0) }); await askQty(t, id, pr.name, pr.price); return; }
       }

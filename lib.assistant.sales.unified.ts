@@ -146,14 +146,10 @@ async function sendPlatformMessage(
           button_text: String(b.text).slice(0, 30),
         })),
       }));
-      const withInline = await postJson(url, {
-        chat_id: c,
-        text,
-        inline_keypad: { rows: inlineRows },
-      });
-      if (withInline.ok && (!withInline.data || withInline.data.status !== 'ERROR')) return;
+      const withInline = await postRubikaWithRetry(url, { chat_id: c, text, inline_keypad: { rows: inlineRows } });
+      if (withInline && withInline.ok && (!withInline.data || withInline.data.status !== 'ERROR')) return;
     }
-    await postJson(url, { chat_id: c, text });
+    await postRubikaWithRetry(url, { chat_id: c, text });
     return;
   }
 
@@ -498,7 +494,30 @@ async function finalizeOrder(platform: BotPlatform, token: string, chatId: strin
   } catch {}
 }
 
-export async function processIncomingMessage(platform: BotPlatform, token: string, chatId: string, rawInput: any) {
+export 
+
+async function postRubikaWithRetry(url, body) {
+  const maxRetries = 2;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const res = await postJson(url, body);
+    const isTransientErr =
+      !res ||
+      !res.ok ||
+      res.status === 0 ||
+      res.status === 429 ||
+      (typeof res.status === 'number' && res.status >= 500);
+    const apiErr = Boolean(res && res.data && res.data.status === 'ERROR');
+    if (!isTransientErr && !apiErr) return res;
+    if (attempt < maxRetries) {
+      const delayMs = 1500 * (attempt + 1) + Math.floor(Math.random() * 400);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    } else {
+      return res;
+    }
+  }
+}
+
+async function processIncomingMessage(platform: BotPlatform, token: string, chatId: string, rawInput: any) {
   const cid = String(chatId || '').trim();
   const tok = String(token || '').trim();
   if (!cid || !tok) return;
@@ -508,8 +527,7 @@ export async function processIncomingMessage(platform: BotPlatform, token: strin
     const raw = normText(rawInput);
     const low = toLatin(raw);
     if (!low) return;
-
-    const st = await readState(platform, cid);
+const st = await readState(platform, cid); console.log("[RB_PROC]", cid, low, st ? st.step : "none");
 
     if (low === '/start' || low === 'cmd_home' || raw === 'منو' || raw === '🏠 منوی اصلی' || raw === '🏠 منو') {
       await clearState(platform, cid);
@@ -784,7 +802,6 @@ export function stopRubikaSalesLoop() {
     _rbTimer = null;
   }
 }
-
 export async function pollRubikaOnce(): Promise<number> {
   const cfg: any = await getBotConfig();
   const token = String(cfg?.rubika_token || '').trim();

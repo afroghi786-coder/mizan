@@ -1,3 +1,4 @@
+import { getStoredOfflineLicense } from './lib.license.offline';
 // license.ts — چک لایسنس (نسخه ساده و ضدضربه)
 import AsyncStorage from './lib.storage';
 import { supabase } from './lib';
@@ -85,6 +86,21 @@ export async function checkLicense(): Promise<LicenseInfo> {
     // اگر تاریخ وجود نداشت یا صفر بود، یعنی منقضی شده (به جای اینکه معتبر باشد)
     const isExpired = !online.expires_at || expiresAt === 0 || expiresAt < now;
     const isSuspended = online.status === 'suspended';
+    if (isExpired && !isSuspended) {
+      try {
+        const off = await getStoredOfflineLicense();
+        if (off.valid) {
+          return {
+            status: 'active',
+            plan: off.payload?.plan,
+            expiresAt: off.payload?.expires_at,
+            lastCheck: now,
+            daysSinceCheck: 0,
+            isLocked: false,
+          };
+        }
+      } catch {}
+    }
 
     return {
       status: isSuspended ? 'suspended' : isExpired ? 'expired' : 'active',

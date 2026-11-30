@@ -5,6 +5,7 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, Activi
 import { supabaseAdmin as supabase } from './lib.supabase.admin';
 import SupportAdminPanel from './SupportAdminPanel';
 import OfflineLicenseGenerator from './OfflineLicenseGenerator';
+import LicenseAdminPanel from './LicenseAdminPanel';
 
 const DURATIONS = [
   { k: '1h', l: '🕐 ۱ ساعت', interval: '1 hour', days: 1/24, hours: 1 },
@@ -297,7 +298,7 @@ export default function AdminPanel({ showToast }: any) {
   const [listLoading, setListLoading] = useState(false);
   const [requests, setRequests] = useState<any[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(false);
-  const [tab, setTab] = useState<'issue' | 'requests' | 'list' | 'admins' | 'support' | 'offline'>('issue');
+  const [tab, setTab] = useState<'issue' | 'requests' | 'list' | 'admins' | 'support' | 'offline' | 'licadmin'>('issue');
   const [listSearch, setListSearch] = useState('');
   const [passModal, setPassModal] = useState(false);
   const [passEmail, setPassEmail] = useState('');
@@ -593,6 +594,9 @@ export default function AdminPanel({ showToast }: any) {
           <TouchableOpacity accessibilityLabel="ادمین‌ها" onPress={() => setTab('admins')} style={[s.tab, tab === 'admins' && s.tabActive]}>
             <Text style={[s.tabTxt, tab === 'admins' && s.tabTxtActive]}>👥 ادمین‌ها</Text>
           </TouchableOpacity>
+          <TouchableOpacity accessibilityLabel="license-admin" onPress={() => setTab('licadmin')} style={[s.tab, tab === 'licadmin' && s.tabActive]}>
+            <Text style={[s.tabTxt, tab === 'licadmin' && s.tabTxtActive]}>🛡️ لایسنس‌ها</Text>
+          </TouchableOpacity>
           <TouchableOpacity accessibilityLabel="offline" onPress={() => setTab('offline')} style={[s.tab, tab === 'offline' && s.tabActive]}>
             <Text style={[s.tabTxt, tab === 'offline' && s.tabTxtActive]}>🔐 لایسنس آفلاین</Text>
           </TouchableOpacity>
@@ -779,6 +783,7 @@ export default function AdminPanel({ showToast }: any) {
       )}
     
             {tab === 'offline' && <OfflineLicenseGenerator showToast={showToast} />}
+          {tab === 'licadmin' && <LicenseAdminPanel showToast={showToast} />}
           {tab === 'support' && <SupportAdminPanel showToast={showToast} />}
       {tab === 'admins' && (
         <View>

@@ -3,7 +3,7 @@ import nacl from 'tweetnacl';
 import * as Crypto from 'expo-crypto';
 import { decodeBase64, encodeBase64, decodeUTF8, encodeUTF8 } from 'tweetnacl-util';
 
-const PUBLIC_KEY_B64 = 'REPLACE_WITH_YOUR_PUBLIC_KEY_B64';
+const PUBLIC_KEY_B64 = 'FGtzZsHO3Cw+RuAD1eNOhdpgL6VScYu0TDOJBZmjbbs=';
 const PREFIX = 'MIZAN-LIC-v1.';
 const LS_OFFLINE_CODE = '@mizan_offline_license_code';
 const LS_LICENSE_DATA = '@mizan_license_data';
@@ -67,6 +67,8 @@ export async function verifyOfflineLicense(code: string, email?: string): Promis
     if (!ok) return { valid: false, reason: 'امضای لایسنس معتبر نیست' };
 
     const payload = JSON.parse(encodeUTF8(payloadBytes));
+    const _em = normalizeEmail(email || (await getCurrentEmail()));
+    if (_em) { try { await AsyncStorage.setItem(LS_CACHED_EMAIL, _em); } catch {} }
 
     if (payload.email_hash) {
       const em = email || (await getCurrentEmail());

@@ -256,7 +256,7 @@ async function showProductList(platform: BotPlatform, token: string, chatId: str
     const packUnit = String(p.pack_unit || p.packUnit || 'بسته').trim() || 'بسته';
     text += `${idx + 1}) ${name} [کد: ${code}]\n`;
     text += `   قیمت: ${fmt(price)} | پایه: ${baseUnit} | بسته: ${packUnit}\n\n`;
-  });
+  };
   text += 'شماره ردیف (1 تا ' + slice.length + ') یا کد مدل را بفرستید:';
 
   const numRow: BotButton[] = slice.map((_, idx) => ({

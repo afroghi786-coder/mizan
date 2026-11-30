@@ -20,6 +20,18 @@ const kTgOffset = '@mz_tg_sales_offset_v1';
 const kRbOffset = '@mz_rb_sales_offset_v1';
 
 const _userQueues = new Map<string, Promise<void>>();
+const _recentMsgDedupe = new Map<string, number>();
+
+function isDuplicateEvent(dedupeKey: string, ttlMs = 2500): boolean {
+  const now = Date.now();
+  for (const [k, ts] of _recentMsgDedupe.entries()) {
+    if (now - ts > ttlMs * 3) _recentMsgDedupe.delete(k);
+  }
+  const prev = _recentMsgDedupe.get(dedupeKey);
+  if (prev && now - prev < ttlMs) return true;
+  _recentMsgDedupe.set(dedupeKey, now);
+  return false;
+}
 
 function enqueueForUser(userKey: string, fn: () => Promise<void>): Promise<void> {
   const prev = _userQueues.get(userKey) || Promise.resolve();
@@ -805,12 +817,31 @@ export async function pollRubikaOnce(): Promise<number> {
       try { await AsyncStorage.setItem(kRbOffset, nextOff); } catch {}
     }
     const msg = u?.new_message || u?.message || null;
-    const cb = u?.callback_query || u?.inline_message || null;
-    const chatId = String(u?.chat_id || msg?.chat_id || msg?.sender_id || cb?.chat_id || '').trim();
-    const text = String(cb?.data || cb?.command_id || msg?.text || u?.text || '').trim();
+    const cb = u?.callback_query || u?.inline_message || u?.button_callback || null;
+    const chatId = String(
+      u?.chat_id ||
+      msg?.chat_id ||
+      msg?.sender_id ||
+      cb?.chat_id ||
+      cb?.sender_id ||
+      cb?.message?.chat_id ||
+      ''
+    ).trim();
+    const text = String(
+      cb?.data ||
+      cb?.aux_data ||
+      cb?.command_id ||
+      cb?.button_id ||
+      msg?.text ||
+      u?.text ||
+      ''
+    ).trim();
     if (chatId && text) {
-      count++;
-      processIncomingMessage('rubika', token, chatId, text).catch(() => {});
+      const evId = String(nextOff || cb?.message_id || msg?.message_id || '');
+      if (!isDuplicateEvent(`rb:${chatId}:${evId}:${text}`, 2000)) {
+        count++;
+        processIncomingMessage('rubika', token, chatId, text).catch(() => {});
+      }
     }
   }
   return count;
@@ -873,9 +904,15 @@ export async function pollTelegramOnce(): Promise<number> {
     const chatId = String(msg?.chat?.id || cb?.from?.id || '').trim();
     const text = String(cb?.data || msg?.text || '').trim();
 
+    if (cb?.id) {
+      postJson(`${TELEGRAM_BASE}/bot${token}/answerCallbackQuery`, { callback_query_id: cb.id }, 4000).catch(() => {});
+    }
     if (chatId && text) {
-      count++;
-      processIncomingMessage('telegram', token, chatId, text).catch(() => {});
+      const evId = String(uid || cb?.id || msg?.message_id || text);
+      if (!isDuplicateEvent(`tg:${chatId}:${evId}:${text}`, 2000)) {
+        count++;
+        processIncomingMessage('telegram', token, chatId, text).catch(() => {});
+      }
     }
   }
 

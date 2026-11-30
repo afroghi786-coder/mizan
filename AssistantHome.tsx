@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Modal, TextInput, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { getProducts } from './lib.offline';
-import { processRubikaUpdatesSimple, startBotPolling } from './lib.assistant.bot.simple';
+import { startUnifiedSalesBots, stopUnifiedSalesBots } from './lib.assistant.sales.unified';
 import { rubikaSendMessage, buildChannelPostText, rubikaSendPhoto, resetBotOffset, rubikaRemoveWebhook, forceFixBot, getBotLastError } from './lib.assistant.rubika';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from './lib.storage';
@@ -33,28 +33,29 @@ if (typeof globalThis !== 'undefined') {
 
 export default function AssistantHome({ showToast }: any) {
 
-  // [SALES_V2_SINGLE_POLLER] یک منبع polling برای کل اپ
+  // [SALES_UNIFIED] راه‌اندازی هم‌زمان و مستقیم ربات فروش برای پیام‌رسان‌های فعال
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const { getBotConfig } = await import('./lib.assistant');
-        const { startBotPolling } = await import('./lib.assistant.bot.simple');
-        const cfg = await getBotConfig();
-        const token = String(cfg?.rubika_token || '').trim();
-        if (!token) { console.log('[SALES_V2] no token'); return; }
+        const cfg: any = await getBotConfig();
         if (!alive) return;
-        startBotPolling(token);
-        console.log('[SALES_V2] single poller started');
+        const hasRubika = !!(cfg?.rubika_enabled && String(cfg?.rubika_token || '').trim());
+        const hasTelegram = !!(cfg?.telegram_enabled && String(cfg?.telegram_token || '').trim());
+        if (!hasRubika && !hasTelegram) {
+          console.log('[SALES_UNIFIED] no active platform token');
+          return;
+        }
+        startUnifiedSalesBots();
+        console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
       } catch (e: any) {
-        console.log('[SALES_V2_INIT_ERR]', e?.message || e);
+        console.log('[SALES_UNIFIED_INIT_ERR]', e?.message || e);
       }
     })();
     return () => {
       alive = false;
-      import('./lib.assistant.bot.simple')
-        .then((m: any) => m.stopBotPolling && m.stopBotPolling())
-        .catch(() => {});
+      try { stopUnifiedSalesBots(); } catch {}
     };
   }, []);
 

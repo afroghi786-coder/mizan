@@ -4,12 +4,12 @@ const JavaScriptObfuscator = require('javascript-obfuscator');
 
 const dir = path.join(__dirname, 'dist', '_expo', 'static', 'js', 'web');
 if (!fs.existsSync(dir)) {
-  console.error('❌ پوشه باندل پیدا نشد. اول npx expo export -p web را بزنید.');
+  console.error('پوشه dist پیدا نشد. لطفا npx expo export -p web را اجرا کنید.');
   process.exit(1);
 }
 
 const files = fs.readdirSync(dir).filter(f => f.startsWith('index-') && f.endsWith('.js'));
-if (files.length === 0) { console.error('❌ فایل اصلی پیدا نشد.'); process.exit(1); }
+if (files.length === 0) { console.error('فایل جاوااسکریپت پیدا نشد.'); process.exit(1); }
 
 files.forEach(file => {
   const filePath = path.join(dir, file);
@@ -17,20 +17,17 @@ files.forEach(file => {
   const code = fs.readFileSync(filePath, 'utf8');
   const obfuscated = JavaScriptObfuscator.obfuscate(code, {
     compact: true,
-    controlFlowFlattening: true,
-    controlFlowFlatteningThreshold: 0.9,
-    deadCodeInjection: true,
-    deadCodeInjectionThreshold: 0.5,
-    debugProtection: true,
-    debugProtectionInterval: 4000,
-    disableConsoleOutput: true,
+    controlFlowFlattening: false,
+    deadCodeInjection: false,
+    debugProtection: false,
+    disableConsoleOutput: false,
     identifierNamesGenerator: 'hexadecimal',
-    selfDefending: true,
-    stringArray: true,
-    stringArrayEncoding: ['base64'],
-    stringArrayThreshold: 0.85,
-    transformObjectKeys: true,
-    unicodeEscapeSequence: true,
+    selfDefending: false,
+    stringArray: false,
+    stringArrayEncoding: [],
+    stringArrayThreshold: 0,
+    transformObjectKeys: false,
+    unicodeEscapeSequence: false,
   }).getObfuscatedCode();
   fs.writeFileSync(filePath, obfuscated, 'utf8');
   console.log('✅ شد: ' + file);

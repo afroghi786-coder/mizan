@@ -1,0 +1,40 @@
+══════ وضعیت فعلی دستیار فروش ══════
+حجم فایل: 29376 کاراکتر
+تعداد خط: 411
+
+─── ۱) سیستم فرم ───
+تابع _mzForm: ✅ خط 404
+تابع _mzParse: ✅ خط 405
+تابع _mzPreview: ✅ خط 406
+تابع _mzOrderHook: ✅ خط 408
+وضعیت mz_form: ✅
+وضعیت mz_preview: ✅
+دکمه «فرم سفارش» در منو: ❌
+
+─── ۲) سیستم سوال‌و‌جواب ───
+ask_name: ✅
+ask_phone: ✅
+ask_address: ✅
+ask_shipping: ✅
+
+─── ۳) Patchهای اخیر ───
+پردازش موازی (Promise.allSettled): ❌ (هنوز اعمال نشده)
+دستور /reset: ❌ (هنوز اعمال نشده)
+ریست خودکار offset (AUTO_RESET): ❌ (هنوز اعمال نشده)
+counter پاسخ خالی (__mzEmptyCount): ❌
+
+─── ۴) اتصال و Polling ───
+startBotPolling: ✅ خط 311
+processRubikaUpdatesSimple: ✅ خط 324
+RUBIKA_BASE: ✅ خط 7
+واسط وب (mizan-rubika-proxy): ✅
+chat_keypad: ✅
+inline_keypad: ✅ حذف شده
+
+─── ۵) ترتیب منطق در _mzHandleInner ───
+اول _mzOrderHook: ✅ قبل از منو
+دکمه فرم در منو: ❌
+
+─── نتیجه ───
+⚠️ سیستم قدیمی است. Patchهای جدید اعمال نشده‌اند.
+👉 باید اسکریپت fix-bot-form-and-offset-unified.cjs را اجرا کنی.

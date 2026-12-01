@@ -1,0 +1,130 @@
+backup-assistant-home-1794648603484.tsx:4: import { processRubikaUpdatesSimple } from './lib.assistant.bot.simple';
+backup-assistant-home-1794648603484.tsx:245: const r = await processRubikaUpdatesSimple(bot.rubika_token);
+backup-assistant-imports-1793470109276\AssistantHome.tsx:244: const r = await processRubikaUpdatesSimple(bot.rubika_token);
+backup-bot-complete-1793478488399\lib.assistant.bot.simple.ts:170: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-complete-1794648603481.ts:190: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-complete-1794648603481.ts:298: export function startBotPolling(token: string) {
+backup-bot-complete-1794648603481.ts:299: stopBotPolling();
+backup-bot-complete-1794648603481.ts:303: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-bot-complete-1794648603481.ts:307: export function stopBotPolling() {
+backup-bot-debug-1793480576046\lib.assistant.bot.simple.ts:183: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-exact-codes-1794575585787.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-final-1793477670249\lib.assistant.bot.simple.ts:168: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-fix-buttons-1794636828480.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-full-logic-1794557900793.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-linebased-1793478640283\lib.assistant.bot.simple.ts:170: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-loop-1793479920449\lib.assistant.bot.simple.ts:181: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-loop-1794557626469.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-polling-1794648179247.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-rate-code-1793481030736\lib.assistant.bot.simple.ts:194: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-routing-1793477177559\lib.assistant.bot.simple.ts:168: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-safe-1793478750409\lib.assistant.bot.simple.ts:170: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-safe-1794574567681.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-safe-v2-1794574663322.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-sales-full-1794565148812.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-send-fix-1794645963092.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-simple-payment-1793467934187\lib.assistant.bot.simple.ts:139: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-targeted-1794565343779.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-targeted-v2-1794565386261.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-bot-ultimate-1794574478538.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-chatkeypad-ah-1794808490626.tsx:4: import { processRubikaUpdatesSimple, startBotPolling } from './lib.assistant.bot.simple';
+backup-chatkeypad-ah-1794808490626.tsx:25: const { processRubikaUpdatesSimple } = await import('./lib.assistant.bot.simple');
+backup-chatkeypad-ah-1794808490626.tsx:33: const r = await processRubikaUpdatesSimple(token);
+backup-chatkeypad-ah-1794808490626.tsx:280: startBotPolling(bot.rubika_token);
+backup-chatkeypad-ah-1794808816919.tsx:4: import { processRubikaUpdatesSimple, startBotPolling } from './lib.assistant.bot.simple';
+backup-chatkeypad-ah-1794808816919.tsx:25: const { processRubikaUpdatesSimple } = await import('./lib.assistant.bot.simple');
+backup-chatkeypad-ah-1794808816919.tsx:33: const r = await processRubikaUpdatesSimple(token);
+backup-chatkeypad-ah-1794808816919.tsx:280: startBotPolling(bot.rubika_token);
+backup-chatkeypad-bot-1794808490626.ts:123: export function startBotPolling(token: string) {
+backup-chatkeypad-bot-1794808490626.ts:124: stopBotPolling();
+backup-chatkeypad-bot-1794808490626.ts:128: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-chatkeypad-bot-1794808490626.ts:131: export function stopBotPolling() {
+backup-chatkeypad-bot-1794808490626.ts:149: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-chatkeypad-bot-1794808816919.ts:123: export function startBotPolling(token: string) {
+backup-chatkeypad-bot-1794808816919.ts:124: stopBotPolling();
+backup-chatkeypad-bot-1794808816919.ts:128: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-chatkeypad-bot-1794808816919.ts:131: export function stopBotPolling() {
+backup-chatkeypad-bot-1794808816919.ts:149: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-chatkeypad-clean-ah-1795471506170.tsx:4: import { processRubikaUpdatesSimple, startBotPolling } from './lib.assistant.bot.simple';
+backup-chatkeypad-clean-ah-1795471506170.tsx:25: const { startBotPolling } = await import('./lib.assistant.bot.simple');
+backup-chatkeypad-clean-ah-1795471506170.tsx:29: startBotPolling(token);
+backup-chatkeypad-clean-ah-1795471506170.tsx:45: const { processRubikaUpdatesSimple } = await import('./lib.assistant.bot.simple');
+backup-chatkeypad-clean-ah-1795471506170.tsx:53: const r = await processRubikaUpdatesSimple(token);
+backup-chatkeypad-clean-ah-1795471506170.tsx:300: startBotPolling(bot.rubika_token);
+backup-chatkeypad-clean-bot-1795471506170.ts:125: export function startBotPolling(token: string) {
+backup-chatkeypad-clean-bot-1795471506170.ts:126: stopBotPolling();
+backup-chatkeypad-clean-bot-1795471506170.ts:130: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-chatkeypad-clean-bot-1795471506170.ts:133: export function stopBotPolling() {
+backup-chatkeypad-clean-bot-1795471506170.ts:151: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-clear-seen-1793461564604\lib.assistant.bot.simple.ts:139: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-debug-incoming-1795475473204.ts:146: export function startBotPolling(token: string) {
+backup-debug-incoming-1795475473204.ts:147: stopBotPolling();
+backup-debug-incoming-1795475473204.ts:151: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-debug-incoming-1795475473204.ts:154: export function stopBotPolling() {
+backup-debug-incoming-1795475473204.ts:172: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-diagnose-final-1795495419623.ts:146: export function startBotPolling(token: string) {
+backup-diagnose-final-1795495419623.ts:147: stopBotPolling();
+backup-diagnose-final-1795495419623.ts:151: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-diagnose-final-1795495419623.ts:154: export function stopBotPolling() {
+backup-diagnose-final-1795495419623.ts:172: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-final-bot-1793461017953\lib.assistant.bot.simple.ts:189: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-full-log-1793356812464\lib.assistant.bot.simple.ts:189: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-full-log-1793356812464\lib.bot.worker.ts:2: import { processRubikaUpdatesSimple } from './lib.assistant.bot.simple';
+backup-full-log-1793356812464\lib.bot.worker.ts:42: await processRubikaUpdatesSimple(config.rubika_token);
+backup-full-rewrite-ah-1795498517797.tsx:4: import { processRubikaUpdatesSimple, startBotPolling } from './lib.assistant.bot.simple';
+backup-full-rewrite-ah-1795498517797.tsx:23: const { startBotPolling } = await import('./lib.assistant.bot.simple');
+backup-full-rewrite-ah-1795498517797.tsx:27: startBotPolling(token);
+backup-full-rewrite-ah-1795498517797.tsx:42: const { startBotPolling } = await import('./lib.assistant.bot.simple');
+backup-full-rewrite-ah-1795498517797.tsx:46: startBotPolling(token);
+backup-full-rewrite-ah-1795498517797.tsx:62: const { processRubikaUpdatesSimple } = await import('./lib.assistant.bot.simple');
+backup-full-rewrite-ah-1795498517797.tsx:70: const r = await processRubikaUpdatesSimple(token);
+backup-full-rewrite-ah-1795498517797.tsx:317: startBotPolling(bot.rubika_token);
+backup-full-rewrite-bot-1795498517797.ts:146: export function startBotPolling(token: string) {
+backup-full-rewrite-bot-1795498517797.ts:147: stopBotPolling();
+backup-full-rewrite-bot-1795498517797.ts:151: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-full-rewrite-bot-1795498517797.ts:154: export function stopBotPolling() {
+backup-full-rewrite-bot-1795498517797.ts:172: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-inline-final-1794658038882.ts:123: export function startBotPolling(token: string) {
+backup-inline-final-1794658038882.ts:124: stopBotPolling();
+backup-inline-final-1794658038882.ts:128: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-inline-final-1794658038882.ts:131: export function stopBotPolling() {
+backup-inline-final-1794658038882.ts:149: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-limit200-1793473232199\lib.assistant.bot.simple.ts:139: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-limit50-1793473671451\lib.assistant.bot.simple.ts:139: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-limit50-1793473909659\lib.assistant.bot.simple.ts:139: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-no-duplicate-1793486207633\lib.assistant.bot.simple.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-no-retry-1793486060449\lib.assistant.bot.simple.ts:179: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-no-retry-1793486060449\lib.bot.worker.ts:2: import { processRubikaUpdatesSimple } from './lib.assistant.bot.simple';
+backup-no-retry-1793486060449\lib.bot.worker.ts:53: const r = await processRubikaUpdatesSimple(cfg.rubika_token);
+backup-offset-1793474919683\lib.assistant.bot.simple.ts:140: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-before-1793457812740\lib.assistant.bot.simple.ts:190: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-by-time-1793458699509\lib.assistant.bot.simple.ts:189: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-capture-1793474789325\lib.assistant.bot.simple.ts:140: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-capture-1793475065199\lib.assistant.bot.simple.ts:140: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-capture-1793475154683\lib.assistant.bot.simple.ts:147: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-capture-1793475432659\lib.assistant.bot.simple.ts:154: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-final-1793479202174\lib.assistant.bot.simple.ts:181: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-helpers-1793476107159\lib.assistant.bot.simple.ts:161: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-scoped-1793475560283\lib.assistant.bot.simple.ts:161: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-offset-scoped-1793475714699\lib.assistant.bot.simple.ts:161: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-products-pagination-1795471666130.ts:126: export function startBotPolling(token: string) {
+backup-products-pagination-1795471666130.ts:127: stopBotPolling();
+backup-products-pagination-1795471666130.ts:131: try { await processRubikaUpdatesSimple(token); } catch {}
+backup-products-pagination-1795471666130.ts:134: export function stopBotPolling() {
+backup-products-pagination-1795471666130.ts:152: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-simple-bot-v2-1793458314076\lib.assistant.bot.simple.ts:190: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-simple-bot-v3-1793459234733\lib.assistant.bot.simple.ts:189: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-tiny-patch-1794558799124.ts:177: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-too-requests-1793456555375\lib.assistant.bot.simple.ts:190: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+backup-too-requests-1793456555375\lib.bot.worker.ts:2: import { processRubikaUpdatesSimple } from './lib.assistant.bot.simple';
+backup-too-requests-1793456555375\lib.bot.worker.ts:53: await processRubikaUpdatesSimple(config.rubika_token);
+lib.assistant.bot.simple.ts:296: await processRubikaUpdatesSimple('');
+lib.assistant.bot.simple.ts:309: export function startBotPolling(token) {
+lib.assistant.bot.simple.ts:310: stopBotPolling();
+lib.assistant.bot.simple.ts:318: export function stopBotPolling() {
+lib.assistant.bot.simple.ts:322: export async function processRubikaUpdatesSimple(tokenIn) {
+lib.bot.worker.ts:2: import { processRubikaUpdatesSimple } from './lib.assistant.bot.simple';
+lib.bot.worker.ts:53: const r = await processRubikaUpdatesSimple(cfg.rubika_token);
+whole-app-audit-1793370906969\lib.assistant.bot.simple.ts:190: export async function processRubikaUpdatesSimple(token: string): Promise<{ ok: boolean; processed: number; error?: string }> {
+whole-app-audit-1793370906969\lib.bot.worker.ts:2: import { processRubikaUpdatesSimple } from './lib.assistant.bot.simple';
+whole-app-audit-1793370906969\lib.bot.worker.ts:53: await processRubikaUpdatesSimple(config.rubika_token);

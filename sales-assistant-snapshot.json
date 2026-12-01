@@ -1,0 +1,56 @@
+{
+  "at": "2026-12-01T10:01:37.040Z",
+  "files": {
+    "lib.assistant.ts": {
+      "exists": true,
+      "lines": 451,
+      "hash": "3db0266d54e8505d"
+    },
+    "lib.assistant.bot.simple.ts": {
+      "exists": true,
+      "lines": 411,
+      "hash": "7b0e4bbe4418fd01"
+    },
+    "lib.assistant.rubika.ts": {
+      "exists": true,
+      "lines": 894,
+      "hash": "4ffe22fb464293f3"
+    },
+    "lib.assistant.catalog.ts": {
+      "exists": true,
+      "lines": 107,
+      "hash": "52a065aa5141d914"
+    },
+    "AssistantHome.tsx": {
+      "exists": true,
+      "lines": 638,
+      "hash": "c8d10b5410e6ed44"
+    },
+    "SettingsAssistant.tsx": {
+      "exists": true,
+      "lines": 510,
+      "hash": "76485d2a0a006f9a"
+    }
+  },
+  "keys": {
+    "bot:startBotPolling": 311,
+    "bot:processRubikaUpdatesSimple": 324,
+    "bot:chat_keypad_type": 65,
+    "bot:chat_keypad": 65,
+    "bot:RUBIKA_BASE": 7,
+    "bot:proxyUrl": 8,
+    "bot:K_OFFSET": 11,
+    "bot:webhookCleared": 337,
+    "bot:issueInv": 169,
+    "bot:showList": 117,
+    "bot:showCart": 138,
+    "bot:_mzHandleInner": 205,
+    "ah:startBotPollingCall": -1,
+    "ah:autoPollingComment": -1,
+    "st:rubika_token": 18,
+    "st:sleep_enabled": 18,
+    "st:saveBotConfig": 7,
+    "rb:RUBIKA_BASE": 9,
+    "rb:proxyUrl": 10
+  }
+}

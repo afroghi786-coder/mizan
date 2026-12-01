@@ -1,0 +1,120 @@
+  await botSend(t, id, '\u{1F44B} متوجه نشدم.\n\nبرای خرید فقط کد محصول را بفرستید (مثل: 125).\nاگر کد را نمی‌دانید دکمه پایین را بزنید.',
+    { rows: [row(B_LIST), row(B_CART), row(B_HOME)] });
+}
+
+// ============ حلقه polling ============
+let _timer = null;
+let _busy = false;
+let _delay = 1500;
+let _errCount = 0;
+function schedule() {
+  if (_timer) { clearTimeout(_timer); _timer = null; }
+  const d = Math.max(500, _delay);
+  _timer = setTimeout(async () => {
+    _timer = null;
+    try {
+      await processRubikaUpdatesSimple('');
+      _errCount = 0;
+    } catch (e) {
+      _errCount = (_errCount || 0) + 1;
+      _delay = Math.min(8000, 900 * Math.pow(2, Math.min(_errCount, 4)));
+      console.log('[TICK_ERR]', e && e.message, '| next=' + _delay);
+    } finally {
+      _busy = false;
+      schedule();
+    }
+  }, d);
+}
+
+export function startBotPolling(token) {
+  stopBotPolling();
+  if (!token) { console.log('[BOT_SIMPLE] NO TOKEN — polling not started'); return; }
+  _delay = 800;
+  _errCount = 0;
+  console.log('[BOT_SIMPLE] STARTED with token ' + String(token).slice(0, 5) + '...');
+  schedule();
+}
+
+export function stopBotPolling() {
+  if (_timer) { clearTimeout(_timer); _timer = null; console.log('[BOT_SIMPLE] STOPPED'); }
+}
+
+export async function processRubikaUpdatesSimple(tokenIn) {
+  if (_busy) return { ok: true, processed: 0 };
+  _busy = true;
+  let processed = 0;
+  try {
+    let token = String(tokenIn || '').trim();
+    if (!token) {
+      const cfg = await getBotConfig();
+      token = String((cfg && cfg.rubika_token) || '').trim();
+      console.log('[BOT_SIMPLE] token from config: ' + (token ? 'FOUND len=' + token.length : 'EMPTY'));
+    }
+    if (!token) { _delay = 5000; return { ok: false, processed: 0, error: 'NO_TOKEN' }; }
+    console.log('[BOT_SIMPLE][TRACE] token OK, len=' + token.length + ' base=' + RUBIKA_BASE);
+
+    if (!globalThis.__mzWebhookCleared) {
+      console.log('[BOT_SIMPLE][TRACE] clearing webhook...');
+      try { await api(token, 'updateBotEndpoints', { url: '' }); globalThis.__mzWebhookCleared = true; console.log('[BOT_SIMPLE] webhook cleared'); } catch (we) { console.log('[BOT_SIMPLE][WEBHOOK_ERR]', String(we && we.message || we)); }
+    }
+
+    let off = '';
+    try { off = String((await AsyncStorage.getItem(K_OFFSET)) || ''); } catch {}
+    let had = false;
+
+    for (let it = 0; it < 4; it++) {
+      const body = { limit: 50 };
+      if (off) body.offset_id = off;
+      console.log('[BOT_SIMPLE][TRACE] getUpdates call, off=' + (off || 'none'));
+      let r;
+      try { r = await api(token, 'getUpdates', body); }
+      catch (ge) {
+        _errCount = (_errCount || 0) + 1;
+        _delay = Math.min(8000, 1200 * Math.pow(2, Math.min(_errCount, 4)));
+        console.log('[BOT_SIMPLE][GETUPD_ERR]', String(ge && ge.message || ge), '| next=' + _delay);
+        break;
+      }
+      console.log('[BOT_SIMPLE][TRACE] getUpdates returned ok=' + r.ok + ' status=' + (r.status || '?'));
+      if (!r.ok) {
+        _errCount = (_errCount || 0) + 1;
+        _delay = r.status === 'TOO_REQUESTS'
+          ? Math.min(15000, 2000 * Math.pow(2, Math.min(_errCount, 3)))
+          : Math.min(8000, 1200 * Math.pow(2, Math.min(_errCount, 4)));
+        console.log('[BOT_SIMPLE][FAIL] status=' + r.status + ' body=' + JSON.stringify(r.data).slice(0, 300), '| next=' + _delay);
+        break;
+      }
+      const ups = (r.data && r.data.data && Array.isArray(r.data.data.updates)) ? r.data.data.updates : [];
+      if (!ups.length) break;
+      had = true;
+      console.log('[BOT_SIMPLE] got ' + ups.length + ' updates');
+
+      for (let k = 0; k < ups.length; k++) {
+        const u = ups[k];
+        try {
+          const msg = u.new_message || u.message || null;
+          const cb = u.callback_query || null;
+          const chatId = String(u.chat_id || (msg && msg.chat_id) || (cb && cb.chat_id) || '');
+          if (!chatId || chatId.charAt(0) === 'c') continue;
+          const txt = normText((msg && (msg.text || msg.caption)) || '');
+          if (!txt) continue;
+          console.log('[BOT_SIMPLE] msg from ' + chatId + ': ' + txt.slice(0, 30));
+          await handle(token, chatId, txt);
+          processed++;
+        } catch (e) { console.log('[HANDLE_ERR]', e && e.message); }
+      }
+
+      const next = String((r.data && (r.data.next_offset_id || (r.data.data && r.data.data.next_offset_id))) || '').trim();
+      if (next && next !== off) { off = next; try { await AsyncStorage.setItem(K_OFFSET, next); } catch {} }
+      else break;
+    }
+
+    _delay = processed > 0 ? 900 : 1800;
+    return { ok: true, processed };
+  } catch (e) {
+    _delay = 5000;
+    return { ok: false, processed, error: String((e && e.message) || e) };
+  } finally {
+    _busy = false;
+  }
+}
+

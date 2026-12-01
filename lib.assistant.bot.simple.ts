@@ -1,4 +1,4 @@
-// ============ دستیار فروش — نسخه ساده و مطمئن ============
+﻿// ============ دستیار فروش — نسخه ساده و مطمئن ============
 import AsyncStorage from './lib.storage';
 import { Platform } from 'react-native';
 import { getBotConfig } from './lib.assistant';
@@ -32,50 +32,66 @@ function normPhone(raw) {
 }
 function normText(s) { return String(s || '').replace(/\u200c/g, '').trim(); }
 
+let _hitRateLimit = false;
+export function consumeBotRateLimitFlag() { const v = _hitRateLimit; _hitRateLimit = false; return v; }
 async function api(token, method, body) {
-  const url = RUBIKA_BASE + '/' + token + '/' + method;
+  const url = RUBIKA_BASE + "/" + token + "/" + method;
   for (let a = 0; a < 2; a++) {
     try {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       const tm = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, 12000) : null;
-      const res = await fetch(url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body || {}), signal: ctrl ? ctrl.signal : undefined,
-      });
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal: ctrl ? ctrl.signal : undefined });
       if (tm) clearTimeout(tm);
       const raw = await res.text();
       let d = null; try { d = JSON.parse(raw); } catch {}
-      const st = String((d && d.status) || '');
-      if (st === 'TOO_REQUESTS') { if (a === 0) { await sleep(1500); continue; } return { ok: false, data: null, status: st }; }
-      if (!res.ok) { if (a === 0) { await sleep(700); continue; } return { ok: false, data: null, status: 'HTTP' + res.status }; }
+      const st = String((d && d.status) || "");
+      if (st === "TOO_REQUESTS") { _hitRateLimit = true; return { ok: false, data: d, status: st }; }
+      if (!res.ok) { if (a === 0) { await sleep(800); continue; } return { ok: false, data: d, status: "HTTP" + res.status }; }
       return { ok: true, data: d, status: st };
-    } catch (e) { if (a === 0) { await sleep(500); continue; } return { ok: false, data: null, status: 'NET' }; }
+    } catch (e) { if (a === 0) { await sleep(700); continue; } return { ok: false, data: null, status: "NET" }; }
   }
-  return { ok: false, data: null, status: 'FAIL' };
+  return { ok: false, data: null, status: "FAIL" };
 }
-
+let _lastSendAt = 0;
+let _sendCooldownMs = 3000;
 async function botSend(token, chatId, text, keypad) {
-  const safeText = String(text || '').trim() || 'پیام';
-  const body = { chat_id: chatId, text: safeText };
-  let hasKeypad = false;
-  if (keypad && Array.isArray(keypad.rows)) {
-    const rows = keypad.rows
-      .map((r, rIdx) => ({ buttons: (Array.isArray(r.buttons) ? r.buttons : [])
-        .map((b, bIdx) => { const l = String(b.button_text || b.text || '').trim(); return l ? { id: String(b.id || b.value || (rIdx + '_' + bIdx)).slice(0, 32), type: 'Simple', button_text: l.slice(0, 30) } : null; })
-        .filter(Boolean) }))
-      .filter((r) => r.buttons.length > 0);
-    if (rows.length) { body.chat_keypad = { rows }; body.chat_keypad_type = 'NEW'; hasKeypad = true; }
+  const gap = Date.now() - _lastSendAt;
+  if (gap < _sendCooldownMs) await sleep(_sendCooldownMs - gap);
+  const safeText = String(text || "").trim() || "پیام";
+  const buildBody = (withKeypad) => {
+    const b = { chat_id: chatId, text: safeText };
+    if (withKeypad && keypad && Array.isArray(keypad.rows)) {
+      const rows = keypad.rows.map((r, rIdx) => ({ buttons: (Array.isArray(r.buttons) ? r.buttons : []).map((b2, bIdx) => { const l = String(b2.button_text || b2.text || "").trim(); return l ? { id: String(b2.id || b2.value || (rIdx + "_" + bIdx)).slice(0, 32), type: "Simple", button_text: l.slice(0, 30) } : null; }).filter(Boolean) })).filter((r) => r.buttons.length > 0);
+      if (rows.length) { b.chat_keypad = { rows }; b.chat_keypad_type = "NEW"; }
+    }
+    return b;
+  };
+  let r = await api(token, "sendMessage", buildBody(true));
+  let badStatus = !r.ok || r.status === "INVALID_INPUT" || r.status === "ERROR" || r.status === "TOO_REQUESTS";
+  if (badStatus && r.status !== "TOO_REQUESTS") {
+    r = await api(token, "sendMessage", buildBody(false));
+    badStatus = !r.ok || r.status === "INVALID_INPUT" || r.status === "ERROR" || r.status === "TOO_REQUESTS";
   }
-  let r = await api(token, 'sendMessage', body);
-  let badStatus = !r.ok || r.status === 'INVALID_INPUT' || r.status === 'ERROR';
-  if (badStatus && hasKeypad) {
-    r = await api(token, 'sendMessage', { chat_id: chatId, text: safeText });
-    badStatus = !r.ok || r.status === 'INVALID_INPUT' || r.status === 'ERROR';
+  if (r.status === "TOO_REQUESTS") {
+    _hitRateLimit = true;
+    _sendCooldownMs = Math.min(15000, Math.max(6000, _sendCooldownMs + 3000));
+    await sleep(Math.min(6000, _sendCooldownMs));
+    r = await api(token, "sendMessage", buildBody(true));
+    badStatus = !r.ok || r.status === "INVALID_INPUT" || r.status === "ERROR" || r.status === "TOO_REQUESTS";
+    if (badStatus && r.status !== "TOO_REQUESTS") {
+      r = await api(token, "sendMessage", buildBody(false));
+      badStatus = !r.ok || r.status === "INVALID_INPUT" || r.status === "ERROR" || r.status === "TOO_REQUESTS";
+    }
+    if (r.status === "TOO_REQUESTS") {
+      _sendCooldownMs = Math.min(15000, Math.max(6000, _sendCooldownMs + 2000));
+    }
+  } else if (!badStatus) {
+    _sendCooldownMs = Math.max(3000, Math.floor(_sendCooldownMs * 0.85));
   }
-  console.log('[BOT_SEND]', chatId, 'ok='+(!badStatus), 'st='+r.status, !badStatus ? '' : JSON.stringify(r.data||{}).slice(0,160));
-  return !badStatus ? String((r.data && (r.data.message_id || (r.data.result && r.data.result.message_id))) || '') : '';
+  _lastSendAt = Date.now();
+  console.log("[BOT_SEND]", chatId, "ok="+(!badStatus), "st="+r.status, "cd="+_sendCooldownMs, !badStatus ? "" : JSON.stringify(r.data||{}).slice(0,160));
+  return !badStatus ? String((r.data && (r.data.message_id || (r.data.result && r.data.result.message_id))) || "") : "";
 }
-
 async function getCart(id) {
   try { const r = await AsyncStorage.getItem(K_CART(id)); const a = r ? JSON.parse(r) : []; return Array.isArray(a) ? a : []; } catch { return []; }
 }
@@ -184,9 +200,13 @@ async function issueInv(t, id, st, cart) {
 }
 
 async function handle(t, id, text) {
+  return await _mzRun(id, async () => { if (_mzSkip(id, text, null)) return; return await _mzHandleInner(t, id, text); });
+}
+async function _mzHandleInner(t, id, text) {
   const raw = normText(text);
   const low = toLatin(raw);
   const st = await getState(id);
+  if (await _mzOrderHook(t, id, raw, low, st)) return;
 
   if (low === '/start' || raw === B_HOME || raw === 'منو') { await clearState(id); await showMenu(t, id); return; }
   if (raw === B_CART) { await clearState(id); await showCart(t, id); return; }
@@ -313,10 +333,8 @@ export async function processRubikaUpdatesSimple(tokenIn) {
       console.log('[BOT_SIMPLE] token from config: ' + (token ? 'FOUND len=' + token.length : 'EMPTY'));
     }
     if (!token) { _delay = 5000; return { ok: false, processed: 0, error: 'NO_TOKEN' }; }
-    console.log('[BOT_SIMPLE][TRACE] token OK, len=' + token.length + ' base=' + RUBIKA_BASE);
 
     if (!globalThis.__mzWebhookCleared) {
-      console.log('[BOT_SIMPLE][TRACE] clearing webhook...');
       try { await api(token, 'updateBotEndpoints', { url: '' }); globalThis.__mzWebhookCleared = true; console.log('[BOT_SIMPLE] webhook cleared'); } catch (we) { console.log('[BOT_SIMPLE][WEBHOOK_ERR]', String(we && we.message || we)); }
     }
 
@@ -327,7 +345,6 @@ export async function processRubikaUpdatesSimple(tokenIn) {
     for (let it = 0; it < 4; it++) {
       const body = { limit: 50 };
       if (off) body.offset_id = off;
-      console.log('[BOT_SIMPLE][TRACE] getUpdates call, off=' + (off || 'none'));
       let r;
       try { r = await api(token, 'getUpdates', body); }
       catch (ge) {
@@ -336,7 +353,6 @@ export async function processRubikaUpdatesSimple(tokenIn) {
         console.log('[BOT_SIMPLE][GETUPD_ERR]', String(ge && ge.message || ge), '| next=' + _delay);
         break;
       }
-      console.log('[BOT_SIMPLE][TRACE] getUpdates returned ok=' + r.ok + ' status=' + (r.status || '?'));
       if (!r.ok) {
         _errCount = (_errCount || 0) + 1;
         _delay = r.status === 'TOO_REQUESTS'
@@ -370,7 +386,7 @@ export async function processRubikaUpdatesSimple(tokenIn) {
       else break;
     }
 
-    _delay = processed > 0 ? 900 : 1800;
+    _delay = processed > 0 ? 1200 : 4500;
     return { ok: true, processed };
   } catch (e) {
     _delay = 5000;
@@ -379,3 +395,16 @@ export async function processRubikaUpdatesSimple(tokenIn) {
     _busy = false;
   }
 }
+
+// MIZAN_V4_START
+const _mzLock=new Map(),_mzSeen=new Map();
+function _mzSkip(id,txt,mid){const now=Date.now();for(const[k,ts]of _mzSeen)if(now-ts>60000)_mzSeen.delete(k);const k=String(id)+'::'+String(mid||txt||'').trim();const p=_mzSeen.get(k);if(p&&now-p<4000)return true;_mzSeen.set(k,now);return false;}
+async function _mzRun(id,fn){const k=String(id);while(_mzLock.has(k))await _mzLock.get(k);let rel;const pr=new Promise(r=>rel=r);_mzLock.set(k,pr);try{return await fn()}finally{_mzLock.delete(k);rel()}}
+function _mzUnits(prods,cfg){const m=(cfg&&cfg.order_mode)||'both';const sp=Array.isArray(prods)?prods.find(x=>x&&(x.pack_unit||x.base_unit||x.uom_label)):null;return{mode:m,packLabel:String((sp&&(sp.pack_unit||sp.uom_label))||'\u0628\u0633\u062a\u0647').trim()||'\u0628\u0633\u062a\u0647',baseLabel:String((sp&&(sp.base_unit||sp.unit_name))||'\u067e\u0627\u06cc\u0647').trim()||'\u067e\u0627\u06cc\u0647',showPack:m==='carton'||m==='both',showBase:m==='pair'||m==='both'}}
+function _mzForm(prods,cfg){const u=_mzUnits(prods,cfg);const cols=['\u0631\u062f\u06cc\u0641','\u06a9\u062f \u0645\u062f\u0644'];if(u.showPack)cols.push(u.packLabel);if(u.showBase)cols.push(u.baseLabel);const head=cols.join(' | ');const sep='-'.repeat(Math.max(24,head.length+14));let rows='';for(let i=1;i<=15;i++){const fa=String(i).replace(/[0-9]/g,d=>'\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9'[Number(d)]);const pad=i<10?' '+fa+' ':fa;const c=[pad,'       '];if(u.showPack)c.push('         ');if(u.showBase)c.push('        ');rows+=c.join(' | ')+'\n'+sep+'\n'}return['\u2696\ufe0f \u0645\u06cc\u0632\u0627\u0646','\u062d\u0633\u0627\u0628\u200c\u0647\u0627 \u062f\u0642\u06cc\u0642\u060c \u0645\u0639\u0627\u0645\u0644\u0627\u062a \u0627\u0645\u0646\u060c \u0630\u0647\u0646 \u0622\u0633\u0648\u062f\u0647','---------------------------------------','\u{1F9FE} \u0641\u0631\u0645 \u0633\u0641\u0627\u0631\u0634 \u0641\u0631\u0648\u0634','---------------------------------------','\u0646\u0627\u0645:','---------------------------------------','\u062a\u0644\u0641\u0646:','---------------------------------------','\u0622\u062f\u0631\u0633:','---------------------------------------','\u0628\u0627\u0631\u0628\u0631\u06cc:','---------------------------------------',head,sep,rows.trimEnd(),'---------------------------------------','\u062a\u0648\u0636\u06cc\u062d\u0627\u062a:','---------------------------------------','\u0641\u0631\u0645 \u0631\u0627 \u06a9\u067e\u06cc \u06a9\u0646\u06cc\u062f\u060c \u062f\u0631 \u0633\u062a\u0648\u0646\u200c\u0647\u0627 \u067e\u0631 \u06a9\u0646\u06cc\u062f \u0648 \u0628\u0641\u0631\u0633\u062a\u06cc\u062f.','(\u062e\u0644\u0627\u0635\u0647 \u0645\u0627\u0644\u06cc \u067e\u0633 \u0627\u0632 \u0628\u0631\u0631\u0633\u06cc \u0627\u0642\u0644\u0627\u0645 \u0646\u0645\u0627\u06cc\u0634 \u062f\u0627\u062f\u0647 \u0645\u06cc\u0620\u0648\u062f)'].join('\n')}
+function _mzParse(rawText,prods,cfg){const u=_mzUnits(prods,cfg);const lines=String(rawText||'').split(/\r?\n/);const info={name:'',phone:'',address:'',shipping:'',note:''};const items=[];for(const line of lines){const t=line.trim();if(!t||/^[-=]+$/.test(t))continue;let m;if((m=t.match(/^\u0646\u0627\u0645\s*[:\uff1a]\s*(.*)$/))){info.name=m[1].trim();continue;}if((m=t.match(/^\u062a\u0644\u0641\u0646\s*[:\uff1a]\s*(.*)$/))){info.phone=m[1].trim();continue;}if((m=t.match(/^\u0622\u062f\u0631\u0633\s*[:\uff1a]\s*(.*)$/))){info.address=m[1].trim();continue;}if((m=t.match(/^\u0628\u0627\u0631\u0628\u0631\u06cc\s*[:\uff1a]\s*(.*)$/))){info.shipping=m[1].trim();continue;}if((m=t.match(/^\u062a\u0648\u0636\u06cc\u062d\u0627\u062a\s*[:\uff1a]\s*(.*)$/))){info.note=m[1].trim();continue;}if(t.includes('|')&&!t.startsWith('\u0631\u062f\u06cc\u0641')){const parts=t.split('|').map(x=>x.trim());const hasNo=parts.length>=2&&/^[0-9]+$/.test(toLatin(parts[0]));const codeRaw=hasNo?(parts[1]||''):(parts[0]||'');const codeNorm=toLatin(codeRaw).toLowerCase();if(!codeNorm)continue;const prod=(prods||[]).find(p=>p&&toLatin(String(p.code||'')).trim().toLowerCase()===codeNorm);const idx0=hasNo?2:1;let packQty=0,baseQty=0;if(u.showPack&&u.showBase){packQty=parseInt(dig(parts[idx0]||'0'),10)||0;baseQty=parseInt(dig(parts[idx0+1]||'0'),10)||0;}else if(u.showPack){packQty=parseInt(dig(parts[idx0]||'0'),10)||0;}else if(u.showBase){baseQty=parseInt(dig(parts[idx0]||'0'),10)||0;}if(packQty<=0&&baseQty<=0)packQty=1;const packSize=Number((prod&&(prod.pack_size||prod.items_per_pack))||1)||1;const unitPrice=Number((prod&&(prod.price||prod.sale_price||prod.price_unit))||0)||0;const qtyUnits=(packQty*packSize)+baseQty;items.push({code:prod?String(prod.code):codeRaw,name:prod?String(prod.name||prod.title||codeRaw):('\u06a9\u062f '+codeRaw),found:Boolean(prod),packQty,baseQty,packLabel:u.packLabel,baseLabel:u.baseLabel,unitPrice,lineTotal:qtyUnits*unitPrice});}}const subtotal=items.reduce((a,b)=>a+Number(b.lineTotal||0),0);return{info,items,subtotal,discount:0,payable:subtotal,paid:0,remaining:subtotal}}
+function _mzPreview(draft){const out=['\u2696\ufe0f \u0645\u06cc\u0632\u0627\u0646','\u062d\u0633\u0627\u0628\u200c\u0647\u0627 \u062f\u0642\u06cc\u0642\u060c \u0645\u0639\u0627\u0645\u0644\u0627\u062a \u0627\u0645\u0646\u060c \u0630\u0647\u0646 \u0622\u0633\u0648\u062f\u0647','---------------------------------------','\u{1F9FE} \u067e\u06cc\u0634\u200c\u0646\u0645\u0627\u06cc\u0634 \u0641\u0627\u06a9\u062a\u0648\u0631 \u0641\u0631\u0648\u0634 (\u0642\u0627\u0628\u0644 \u0648\u06cc\u0631\u0627\u06cc\u0634)','---------------------------------------','\u0646\u0627\u0645: '+(draft.info.name||'-'),'\u062a\u0644\u0641\u0646: '+(draft.info.phone||'-'),'\u0622\u062f\u0631\u0633: '+(draft.info.address||'-'),'\u0628\u0627\u0631\u0628\u0631\u06cc: '+(draft.info.shipping||'-')];if(draft.info.note)out.push('\u062a\u0648\u0636\u06cc\u062d\u0627\u062a: '+draft.info.note);out.push('---------------------------------------');draft.items.forEach((it,i)=>{const qp=[];if(it.packQty>0)qp.push(it.packQty+' '+it.packLabel);if(it.baseQty>0)qp.push(it.baseQty+' '+it.baseLabel);out.push((i+1)+') '+it.name+' ['+it.code+']'+(it.found?'':' (\u0628\u0631\u0631\u0633\u06cc \u0634\u0648\u062f)'));out.push('   \u062a\u0639\u062f\u0627\u062f: '+(qp.join(' + ')||'0')+' | \u0641\u06cc: '+fmt(it.unitPrice)+' | \u062c\u0645\u0639: '+fmt(it.lineTotal));out.push('---------------------------------------');});out.push('\u062c\u0645\u0639 \u0627\u0642\u0644\u0627\u0645: '+fmt(draft.subtotal),'\u062a\u062e\u0641\u06cc\u0641: '+fmt(draft.discount),'\u0642\u0627\u0628\u0644 \u067e\u0631\u062f\u0627\u062e\u062a: '+fmt(draft.payable),'\u067e\u0631\u062f\u0627\u062e\u062a: '+fmt(draft.paid),'\u0645\u0627\u0646\u062f\u0647: '+fmt(draft.remaining),'---------------------------------------','\u0628\u0631\u0627\u06cc \u062a\u0627\u06cc\u06cc\u062f \u0646\u0647\u0627\u06cc\u06cc \u06a9\u0644\u0645\u0647 \u00ab\u062a\u0627\u06cc\u06cc\u062f\u00bb \u0628\u0641\u0631\u0633\u062a\u06cc\u062f\u061b \u06cc\u0627 \u0641\u0631\u0645 \u0627\u0635\u0644\u0627\u062d\u200c\u0634\u062f\u0647 \u0631\u0627 \u0628\u0641\u0631\u0633\u062a\u06cc\u062f.');return out.join('\n')}
+async function _mzSendFinal(token,chatId,caption,payload){try{const r=await api(token,'sendPhoto',{chat_id:chatId,caption,photo:payload});if(r&&r.ok)return r;}catch{}return await botSend(token,chatId,caption)}
+async function _mzOrderHook(t,id,raw,low,st){const prods=await getProducts().catch(()=>[]);const cfg=await getBotConfig().catch(()=>({}));if(raw==="\u0641\u0631\u0645 \u0633\u0641\u0627\u0631\u0634"||raw==="\u0633\u0641\u0627\u0631\u0634 \u0641\u0631\u0648\u0634"||raw==="\u0641\u0631\u0645"){await setState(id,{step:"mz_form"});await botSend(t,id,_mzForm(prods,cfg),{rows:[row(B_HOME)]});return true;}if(st&&st.step==="mz_form"){const draft=_mzParse(raw,prods,cfg);if(!draft.items.length){await botSend(t,id,"\u0647\u06cc\u0686 \u0631\u062f\u06cc\u0641 \u06a9\u0627\u0644\u0627\u06cc \u0645\u0639\u062a\u0628\u0631\u06cc \u062f\u0631 \u0641\u0631\u0645 \u0646\u062f\u06cc\u062f\u0645.",{rows:[row(B_HOME)]});return true;}await setState(id,{step:"mz_preview",draft});await botSend(t,id,_mzPreview(draft),{rows:[row("\u062a\u0627\u06cc\u06cc\u062f",B_HOME)]});return true;}if(st&&st.step==="mz_preview"){if(raw==="\u062a\u0627\u06cc\u06cc\u062f"||low==="confirm"){const d=st.draft||{info:{},items:[]};const finalSt={step:"done",name:d.info.name||"",phone:d.info.phone||"",address:d.info.address||"",shipping:d.info.shipping||""};const cart=(d.items||[]).map(x=>({code:x.code,name:x.name,qty:(x.packQty||0)+(x.baseQty||0),price:x.unitPrice||0}));await clearState(id);await issueInv(t,id,finalSt,cart);const adm=String((cfg&&cfg.rubika_admin_chat_id)||"").trim();if(adm){await _mzSendFinal(t,adm,_mzPreview(d),{items:d.items,payable:d.payable});}return true;}const nextDraft=_mzParse(raw,prods,cfg);const merged=nextDraft.items.length?nextDraft:{...st.draft,info:{...(st.draft&&st.draft.info||{}),...(nextDraft.info||{})}};await setState(id,{step:"mz_preview",draft:merged});await botSend(t,id,_mzPreview(merged),{rows:[row("\u062a\u0627\u06cc\u06cc\u062f",B_HOME)]});return true;}return false;}
+// MIZAN_V4_WIRED
+// MIZAN_V4_END

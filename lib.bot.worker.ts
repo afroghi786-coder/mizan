@@ -1,5 +1,5 @@
-import { getBotConfig } from './lib.assistant';
-import { processRubikaUpdatesSimple } from './lib.assistant.bot.simple';
+﻿import { getBotConfig } from './lib.assistant';
+import { processRubikaUpdatesSimple, consumeBotRateLimitFlag } from './lib.assistant.bot.simple';
 
 let isRunning = false;
 let busy = false;
@@ -51,6 +51,14 @@ async function loop() {
         delay = 60000;
       } else {
         const r = await processRubikaUpdatesSimple(cfg.rubika_token);
+        const hitRl = consumeBotRateLimitFlag();
+        if (hitRl || r.error === "TOO_REQUESTS") {
+          backoffMs = Math.min((backoffMs || 15000) + 15000, 90000);
+          delay = Math.max(delay, backoffMs);
+          console.log("[Worker] rate limit backoff " + backoffMs + "ms");
+        } else if (r.ok) {
+          backoffMs = 0;
+        }
         if (r.error === 'TOO_REQUESTS') {
           backoffMs = Math.min(backoffMs + 30000, 120000);
           console.log('[Worker] TOO_REQUESTS backoff ' + backoffMs + 'ms');

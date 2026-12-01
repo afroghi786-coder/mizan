@@ -1,0 +1,121 @@
+TOTAL_LINES: 400
+// ============ دستیار فروش — نسخه ساده و مطمئن ============
+import AsyncStorage from './lib.storage';
+import { Platform } from 'react-native';
+import { getBotConfig } from './lib.assistant';
+import { getProducts, generateInvoiceNumber, findCustomerByPhoneOffline, generateCustomerCode } from './lib.offline';
+
+const RUBIKA_BASE = Platform.OS === 'web'
+  ? 'https://mizan-rubika-proxy.mizan1740.workers.dev'
+  : 'https://botapi.rubika.ir/v3';
+
+const K_OFFSET = '@mz_off_v3';
+const K_STATE = (id) => '@mz_st_v3_' + id;
+const K_CART = (id) => '@mz_ct_v3_' + id;
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
+function toLatin(s) {
+  const fa = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
+  const ar = '\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669';
+  return String(s || '').replace(/[\u06F0-\u06F9\u0660-\u0669]/g, (c) => {
+    const i = fa.indexOf(c); if (i >= 0) return String(i);
+    const j = ar.indexOf(c); return j >= 0 ? String(j) : c;
+  });
+}
+function dig(s) { return toLatin(String(s || '')).replace(/[^0-9]/g, ''); }
+function normPhone(raw) {
+  let d = dig(raw);
+  if (d.startsWith('0093')) d = d.slice(4);
+  else if (d.startsWith('93')) d = d.slice(2);
+  if (d.startsWith('0')) d = d.slice(1);
+  return d.length === 9 ? d : '';
+}
+function normText(s) { return String(s || '').replace(/\u200c/g, '').trim(); }
+
+async function api(token, method, body) {
+  const url = RUBIKA_BASE + '/' + token + '/' + method;
+  for (let a = 0; a < 2; a++) {
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tm = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, 12000) : null;
+      const res = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}), signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (tm) clearTimeout(tm);
+      const raw = await res.text();
+      let d = null; try { d = JSON.parse(raw); } catch {}
+      const st = String((d && d.status) || '');
+      if (st === 'TOO_REQUESTS') { if (a === 0) { await sleep(1500); continue; } return { ok: false, data: null, status: st }; }
+      if (!res.ok) { if (a === 0) { await sleep(700); continue; } return { ok: false, data: null, status: 'HTTP' + res.status }; }
+      return { ok: true, data: d, status: st };
+    } catch (e) { if (a === 0) { await sleep(500); continue; } return { ok: false, data: null, status: 'NET' }; }
+  }
+  return { ok: false, data: null, status: 'FAIL' };
+}
+
+let _lastSendAt = 0;
+let _sendCooldownMs = 900;
+async function botSend(token, chatId, text, keypad) {
+  const gap = Date.now() - _lastSendAt;
+  if (gap < _sendCooldownMs) await sleep(_sendCooldownMs - gap);
+  const safeText = String(text || '').trim() || 'پیام';
+  const buildBody = (withKeypad) => {
+    const b = { chat_id: chatId, text: safeText };
+    if (withKeypad && keypad && Array.isArray(keypad.rows)) {
+      const rows = keypad.rows
+        .map((r, rIdx) => ({ buttons: (Array.isArray(r.buttons) ? r.buttons : [])
+          .map((b2, bIdx) => { const l = String(b2.button_text || b2.text || '').trim(); return l ? { id: String(b2.id || b2.value || (rIdx + '_' + bIdx)).slice(0, 32), type: 'Simple', button_text: l.slice(0, 30) } : null; })
+          .filter(Boolean) }))
+        .filter((r) => r.buttons.length > 0);
+      if (rows.length) { b.chat_keypad = { rows }; b.chat_keypad_type = 'NEW'; }
+    }
+    return b;
+  };
+  let r = await api(token, 'sendMessage', buildBody(true));
+  let tries = 0;
+  while (r.status === 'TOO_REQUESTS' && tries < 2) {
+    tries++;
+    _sendCooldownMs = Math.min(8000, Math.max(2500, _sendCooldownMs * 2));
+    await sleep(3000 * tries);
+    r = await api(token, 'sendMessage', buildBody(true));
+  }
+  let badStatus = !r.ok || r.status === 'INVALID_INPUT' || r.status === 'ERROR' || r.status === 'TOO_REQUESTS';
+  if (badStatus && r.status !== 'TOO_REQUESTS') {
+    r = await api(token, 'sendMessage', buildBody(false));
+    badStatus = !r.ok || r.status === 'INVALID_INPUT' || r.status === 'ERROR' || r.status === 'TOO_REQUESTS';
+  }
+  if (r.status === 'TOO_REQUESTS') {
+    _sendCooldownMs = Math.min(10000, Math.max(4000, _sendCooldownMs + 1500));
+  } else if (!badStatus) {
+    _sendCooldownMs = Math.max(900, Math.floor(_sendCooldownMs * 0.8));
+  }
+  _lastSendAt = Date.now();
+  console.log('[BOT_SEND]', chatId, 'ok='+(!badStatus), 'st='+r.status, 'cd='+_sendCooldownMs, !badStatus ? '' : JSON.stringify(r.data||{}).slice(0,160));
+  return !badStatus ? String((r.data && (r.data.message_id || (r.data.result && r.data.result.message_id))) || '') : '';
+}
+async function getCart(id) {
+  try { const r = await AsyncStorage.getItem(K_CART(id)); const a = r ? JSON.parse(r) : []; return Array.isArray(a) ? a : []; } catch { return []; }
+}
+async function setCart(id, c) { try { await AsyncStorage.setItem(K_CART(id), JSON.stringify(c || [])); } catch {} }
+async function getState(id) {
+  try { const r = await AsyncStorage.getItem(K_STATE(id)); return r ? JSON.parse(r) : null; } catch { return null; }
+}
+async function setState(id, s) { try { await AsyncStorage.setItem(K_STATE(id), JSON.stringify(s || {})); } catch {} }
+async function clearState(id) { try { await AsyncStorage.removeItem(K_STATE(id)); } catch {} }
+
+const B_HOME = '\u{1F3E0} شروع';
+const B_BACK = '\u{1F519} برگشت';
+const B_CART = '\u{1F6D2} سبد من';
+const B_NEXT = '1\uFE0F\u20E3 کد بعدی';
+const B_LIST = '2\uFE0F\u20E3 دیدن محصولات';
+const B_DONE = '\u2705 ثبت سفارش';
+function row() { const out = []; for (let i = 0; i < arguments.length; i++) out.push({ button_text: String(arguments[i]) }); return { buttons: out }; }
+
+async function showMenu(t, id) {
+  await botSend(t, id, '\u{1F44B} خوش آمدید\n\nبرای خرید فقط کد محصول را بفرستید.\nمثل: 125\n\nاگر کد را نمی‌دانید دکمه پایین را بزنید.', { rows: [row(B_LIST), row(B_CART)] });
+}
+
+async function showList(t, id, page) {
+  let p = []; try { p = (await getProducts()) || []; } catch {}

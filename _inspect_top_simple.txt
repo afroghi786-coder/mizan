@@ -1,0 +1,36 @@
+﻿// ============ دستیار فروش — نسخه ساده و مطمئن ============
+import AsyncStorage from './lib.storage';
+import { Platform } from 'react-native';
+import { getBotConfig } from './lib.assistant';
+import { getProducts, generateInvoiceNumber, findCustomerByPhoneOffline, generateCustomerCode } from './lib.offline';
+
+const RUBIKA_BASE = Platform.OS === 'web'
+  ? 'https://mizan-rubika-proxy.mizan1740.workers.dev'
+  : 'https://botapi.rubika.ir/v3';
+
+const K_OFFSET = '@mz_off_v3';
+const K_STATE = (id) => '@mz_st_v3_' + id;
+const K_CART = (id) => '@mz_ct_v3_' + id;
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
+function toLatin(s) {
+  const fa = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
+  const ar = '\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669';
+  return String(s || '').replace(/[\u06F0-\u06F9\u0660-\u0669]/g, (c) => {
+    const i = fa.indexOf(c); if (i >= 0) return String(i);
+    const j = ar.indexOf(c); return j >= 0 ? String(j) : c;
+  });
+}
+function dig(s) { return toLatin(String(s || '')).replace(/[^0-9]/g, ''); }
+function normPhone(raw) {
+  let d = dig(raw);
+  if (d.startsWith('0093')) d = d.slice(4);
+  else if (d.startsWith('93')) d = d.slice(2);
+  if (d.startsWith('0')) d = d.slice(1);
+  return d.length === 9 ? d : '';
+}
+function normText(s) { return String(s || '').replace(/\u200c/g, '').trim(); }
+
+let _hitRateLimit = false;
+export function consumeBotRateLimitFlag() { const v = _hitRateLimit; _hitRateLimit = false; return v; }

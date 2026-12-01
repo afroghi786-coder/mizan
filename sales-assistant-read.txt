@@ -1,0 +1,165 @@
+
+═══════════════════════════════════════════════════════
+  ۱) لیست فایل‌های دستیار فروش
+═══════════════════════════════════════════════════════
+✅ lib.assistant.ts (451 خط)
+✅ lib.assistant.bot.simple.ts (405 خط)
+✅ lib.assistant.rubika.ts (894 خط)
+✅ lib.assistant.catalog.ts (107 خط)
+✅ AssistantHome.tsx (638 خط)
+✅ SettingsAssistant.tsx (510 خط)
+
+═══════════════════════════════════════════════════════
+  ۲) توابع کلیدی در lib.assistant.ts
+═══════════════════════════════════════════════════════
+  ✅ getBotConfig (خط 52)
+  ✅ saveBotConfig (خط 60)
+  ✅ getAssistantInvoices (خط 220)
+  ✅ issueAssistantInvoice (خط 230)
+  ✅ updateAssistantInvoice (خط 256)
+  ✅ approveAssistantInvoice (خط 277)
+  ✅ rejectAssistantInvoice (خط 289)
+  ✅ markAssistantInvoiceTransferred (خط 301)
+  ✅ transferAssistantInvoice (خط 360)
+  ✅ getAssistantPayments (خط 314)
+  ✅ saveAssistantPayment (خط 319)
+  ✅ approveAssistantPayment (خط 337)
+  ✅ rejectAssistantPayment (خط 348)
+  ✅ deleteAssistantInvoice (خط 271)
+
+═══════════════════════════════════════════════════════
+  ۳) توابع کلیدی در lib.assistant.bot.simple.ts
+═══════════════════════════════════════════════════════
+  ✅ processRubikaUpdatesSimple (خط 314)
+  ✅ startBotPolling (خط 301)
+  ✅ stopBotPolling (خط 310)
+  ✅ botSend (خط 57)
+  ✅ showMenu (خط 103)
+  ✅ showList (خط 107)
+  ✅ showCart (خط 128)
+  ✅ askQty (خط 142)
+  ✅ addAndNext (خط 147)
+  ✅ issueInv (خط 159)
+  ✅ handle (خط 192)
+  ✅ _mzHandleInner (خط 195)
+  ✅ _mzOrderHook (خط 402)
+  ✅ _mzForm (خط 398)
+  ✅ _mzParse (خط 399)
+  ✅ _mzPreview (خط 400)
+
+═══════════════════════════════════════════════════════
+  ۴) اتصال ربات در AssistantHome.tsx
+═══════════════════════════════════════════════════════
+9: getBotConfig, getWatcherConfig, getWatcherSources, getAdsConfig,
+11: getAssistantInvoices, approveAssistantInvoice, deleteAssistantInvoice, transferAssistantInvoice, issueAssistantInvoice,
+41: const { getBotConfig } = await import('./lib.assistant');
+42: const cfg: any = await getBotConfig();
+95: getBotConfig(), getWatcherConfig(), getWatcherSources(), getAdsConfig(),
+96: getAssistantInvoices(), getRateSnapshots(), getRateSummary(), getAdsQueue(), getAdsHistory(),
+129: setAssistantInvoices(await getAssistantInvoices());
+456: await transferAssistantInvoice(inv.id);
+457: setAssistantInvoices(await getAssistantInvoices());
+467: await approveAssistantInvoice(inv.id);
+468: setAssistantInvoices(await getAssistantInvoices());
+478: await deleteAssistantInvoice(inv.id);
+479: setAssistantInvoices(await getAssistantInvoices());
+
+═══════════════════════════════════════════════════════
+  ۵) تنظیمات دستیار در SettingsAssistant.tsx
+═══════════════════════════════════════════════════════
+6: import { rubikaPing, rubikaGetUpdates, rubikaSendMessage, rubikaExtractChannelId, rubikaSendPhoto, buildOrderButton, rubikaSendMessageDebug, buildChannelPostText, rubikaExtractAdminChatId } from './li
+7: import { getBotConfig, saveBotConfig, getWatcherConfig, saveWatcherConfig, getWatcherSources, saveWatcherSources, getAdsConfig, saveAdsConfig, getSecureStorageMode } from './lib.assistant';
+18: rubika_token: '', rubika_enabled: false, rubika_channel_id: '', rubika_admin_chat_id: '', sleep_enabled: true, sleep_start: '20:00', sleep_end: '08:00', sleep_message: '🌙 ربات در حال استراحت است. لطف
+19: whatsapp_token: '', whatsapp_phone: '', whatsapp_enabled: false, order_mode: 'both',
+55: const b = await getBotConfig();
+71: await saveBotConfig(botConfig);
+72: if (botConfig.rubika_token && !botConfig.rubika_admin_chat_id) {
+74: const _r = await rubikaExtractAdminChatId(botConfig.rubika_token);
+76: const _cfg = { ...botConfig, rubika_admin_chat_id: _r.chat_id };
+78: await saveBotConfig(_cfg);
+176: ⚠️ این بخش در حال ساخت است. توکن‌ها هنوز به API متصل نمی‌شوند.
+215: <TextInput value={botConfig.rubika_token} onChangeText={(v) => setBotConfig({ ...botConfig, rubika_token: v })} placeholder="توکن دستیار فروش روبیکا" style={inputStyle} />
+217: <TextInput value={botConfig.rubika_channel_id || ''} onChangeText={(v) => setBotConfig({ ...botConfig, rubika_channel_id: v })} placeholder="@mychannel" autoCapitalize="none" style={inputStyle} />
+220: <TextInput value={botConfig.rubika_admin_chat_id || ''} onChangeText={(v) => setBotConfig({ ...botConfig, rubika_admin_chat_id: v })} placeholder="مثلاً b123456" autoCapitalize="none" style={[inputSty
+222: <TouchableOpacity disabled={!botConfig.rubika_token} onPress={async () => {
+223: const r = await rubikaExtractAdminChatId(botConfig.rubika_token);
+225: setBotConfig((prev: any) => ({ ...prev, rubika_admin_chat_id: r.chat_id }));
+230: }} style={{ backgroundColor: botConfig.rubika_token ? '#0ea5e9' : '#94a3b8', padding: 8, borderRadius: 6, marginTop: 6, marginBottom: 8 }}>
+233: <TouchableOpacity disabled={!botConfig.rubika_token || !botConfig.rubika_admin_chat_id} onPress={async () => {
+234: const r = await rubikaSendMessage(botConfig.rubika_token, botConfig.rubika_admin_chat_id, '✅ این یک پیام تست است. شناسه ادمین شما به درستی ثبت شده است.');
+237: }} style={{ backgroundColor: (botConfig.rubika_token && botConfig.rubika_admin_chat_id) ? '#10b981' : '#94a3b8', padding: 8, borderRadius: 6, marginTop: 6, marginBottom: 8 }}>
+240: <TouchableOpacity disabled={!botConfig.rubika_token} onPress={async () => {
+243: }} style={{ backgroundColor: botConfig.rubika_token ? '#0ea5e9' : '#94a3b8', padding: 8, borderRadius: 6 }}>
+251: <Switch value={!!botConfig.sleep_enabled} onValueChange={(v) => setBotConfig({ ...botConfig, sleep_enabled: v })} />
+260: <TouchableOpacity disabled={!botConfig.rubika_token} onPress={async () => {
+262: const r = await rubikaExtractChannelId(botConfig.rubika_token);
+267: setBotConfig((prev: any) => ({ ...prev, rubika_channel_id: r.channel_id }));
+279: }} style={{ backgroundColor: botConfig.rubika_token ? '#0f766e' : '#94a3b8', padding: 8, borderRadius: 6, marginBottom: 8 }}>
+282: <TouchableOpacity disabled={!botConfig.rubika_token} onPress={async () => {
+284: const r = await rubikaPing(botConfig.rubika_token);
+295: }} style={{ backgroundColor: botConfig.rubika_token ? '#0ea5e9' : '#94a3b8', padding: 8, borderRadius: 6 }}>
+299: <TouchableOpacity disabled={!botConfig.rubika_token || !botConfig.rubika_channel_id} onPress={async () => {
+301: const r = await rubikaSendMessage(botConfig.rubika_token, botConfig.rubika_channel_id, '✅ تست ارسال از دستیار میزان');
+310: }} style={{ backgroundColor: (botConfig.rubika_token && botConfig.rubika_channel_id) ? '#7c3aed' : '#94a3b8', padding: 8, borderRadius: 6, marginTop: 6 }}>
+314: <TouchableOpacity disabled={!botConfig.rubika_token || !botConfig.rubika_channel_id} onPress={async () => {
+321: const r = await rubikaSendMessage(botConfig.rubika_token, botConfig.rubika_channel_id, caption);
+331: }} style={{ backgroundColor: (botConfig.rubika_token && botConfig.rubika_channel_id) ? '#10b981' : '#94a3b8', padding: 8, borderRadius: 6, marginTop: 6 }}>
+335: <TouchableOpacity disabled={!botConfig.rubika_token || !botConfig.rubika_channel_id} onPress={async () => {
+337: const r = await rubikaSendMessage(botConfig.rubika_token, botConfig.rubika_channel_id, '✅ این یک پیام متنی ساده است (بدون دکمه)');
+347: }} style={{ backgroundColor: (botConfig.rubika_token && botConfig.rubika_channel_id) ? '#10b981' : '#94a3b8', padding: 8, borderRadius: 6, marginTop: 6 }}>
+376: onPress={() => setBotConfig({ ...botConfig, order_mode: opt.k })}
+377: style={{ flex: 1, padding: 8, borderRadius: 6, backgroundColor: (botConfig.order_mode || 'both') === opt.k ? '#7c3aed' : '#e2e8f0', alignItems: 'center' }}
+379: <Text style={{ color: (botConfig.order_mode || 'both') === opt.k ? '#fff' : '#475569', fontWeight: 'bold', fontSize: 11 }}>{opt.l}</Text>
+485: <TextInput value={newSource.link} onChangeText={(v) => setNewSource({ ...newSource, link: v })} placeholder="https://t.me/channelname" autoCapitalize="none" style={inputStyle} />
+
+═══════════════════════════════════════════════════════
+  ۶) وضعیت اتصال و آدرس‌ها
+═══════════════════════════════════════════════════════
+lib.assistant.rubika.ts:9: const RUBIKA_BASE = Platform.OS === 'web'
+lib.assistant.rubika.ts:10: ? 'https://mizan-rubika-proxy.mizan1740.workers.dev'
+lib.assistant.rubika.ts:11: : 'https://botapi.rubika.ir/v3';
+lib.assistant.rubika.ts:17: const res = await fetch(RUBIKA_BASE + '/' + t + '/getMe', { method: 'POST' });
+lib.assistant.rubika.ts:63: const res = await fetch(RUBIKA_BASE + '/' + t + '/getUpdates', {
+lib.assistant.rubika.ts:122: const reqRes = await fetch(RUBIKA_BASE + '/' + t + '/requestSendFile', {
+lib.assistant.rubika.ts:144: const sendRes = await fetch(RUBIKA_BASE + '/' + t + '/sendFile', {
+lib.assistant.rubika.ts:167: if (inlineKeypad) body.inline_keypad = inlineKeypad;
+lib.assistant.rubika.ts:169: const res = await fetch(RUBIKA_BASE + '/' + t + '/sendMessage', {
+lib.assistant.rubika.ts:205: inline_keypad: inlineKeypad,
+lib.assistant.rubika.ts:208: const res = await fetch(RUBIKA_BASE + '/' + t + '/editInlineKeypad', {
+lib.assistant.rubika.ts:283: const res = await fetch(RUBIKA_BASE + '/' + t + '/getUpdates', {
+lib.assistant.rubika.ts:346: const body: any = { chat_id: chatId, text: text || '', inline_keypad: inlineKeypad };
+lib.assistant.rubika.ts:348: const res = await fetch(RUBIKA_BASE + '/' + t + '/sendMessage', {
+lib.assistant.rubika.ts:436: body.inline_keypad = { rows: cleanRows };
+lib.assistant.rubika.ts:439: await fetch(RUBIKA_BASE + '/' + t + '/sendMessage', {
+lib.assistant.rubika.ts:594: const res = await fetch(RUBIKA_BASE + '/' + t + '/getUpdates', {
+lib.assistant.rubika.ts:717: const adminRes = await fetch(RUBIKA_BASE + '/' + t + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: botCfg.rubika_admin_chat_id, tex
+lib.assistant.rubika.ts:735: await fetch(RUBIKA_BASE + '/' + t + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reqBody) });
+lib.assistant.rubika.ts:774: const res = await fetch(RUBIKA_BASE + '/' + t + '/getUpdates', {
+lib.assistant.rubika.ts:815: const res = await fetch(RUBIKA_BASE + '/' + t + '/getUpdates', {
+lib.assistant.rubika.ts:841: export async function rubikaRemoveWebhook(token: string): Promise<{ ok: boolean; error?: string; raw?: string }> {
+lib.assistant.rubika.ts:846: let res = await fetch(RUBIKA_BASE + '/' + t + '/updateBotEndpoints', {
+lib.assistant.rubika.ts:858: res = await fetch(RUBIKA_BASE + '/' + t + '/updateBotEndpoints', {
+lib.assistant.rubika.ts:882: await fetch(RUBIKA_BASE + '/' + t + '/updateBotEndpoints', {
+lib.assistant.bot.simple.ts:7: const RUBIKA_BASE = Platform.OS === 'web'
+lib.assistant.bot.simple.ts:8: ? 'https://mizan-rubika-proxy.mizan1740.workers.dev'
+lib.assistant.bot.simple.ts:9: : 'https://botapi.rubika.ir/v3';
+lib.assistant.bot.simple.ts:38: const url = RUBIKA_BASE + "/" + token + "/" + method;
+lib.assistant.bot.simple.ts:65: if (rows.length) { b.chat_keypad = { rows }; b.chat_keypad_type = "NEW"; }
+lib.assistant.bot.simple.ts:326: console.log('[BOT_SIMPLE][TRACE] token OK, len=' + token.length + ' base=' + RUBIKA_BASE);
+lib.assistant.bot.simple.ts:328: if (!globalThis.__mzWebhookCleared) {
+lib.assistant.bot.simple.ts:329: console.log('[BOT_SIMPLE][TRACE] clearing webhook...');
+lib.assistant.bot.simple.ts:330: try { await api(token, 'updateBotEndpoints', { url: '' }); globalThis.__mzWebhookCleared = true; console.log('[BOT_SIMPLE] webhook cleared'); } catch (we) { console.log('[BOT_SIMPLE][WEBHOOK_ERR]', St
+
+═══════════════════════════════════════════════════════
+  ۷) خلاصه سناریو (توابع موجود)
+═══════════════════════════════════════════════════════
+منو: ✅
+لیست محصولات: ✅
+سبد خرید: ✅
+گرفتن تعداد: ✅
+صدور فاکتور: ✅
+پردازش پیام: ✅
+فرم سفارش (اختیاری): ✅
+Polling: ✅
+
+✅ خواندن تمام شد. هیچ کدی تغییر نکرد.

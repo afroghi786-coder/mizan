@@ -88,6 +88,12 @@ function rememberKey(id: string, label: string): void {
 async function botSend(token: string, chatId: string, text: string, keypad?: any): Promise<string> {
   return enqueue(async () => {
     await loadKeys();
+
+    if (!(globalThis as any).__mzBaseLogged) {
+      (globalThis as any).__mzBaseLogged = true;
+      console.log('[BOT_PLATFORM]', Platform.OS, RUBIKA_BASE);
+    }
+
     const now = Date.now();
     const fireAt = Math.max(now, _lastSendAt + _minGap);
     _lastSendAt = fireAt;
@@ -105,23 +111,30 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
               if (!label) return null;
               const id = kpId(label);
               rememberKey(id, label);
-              return { id, type: 'Simple', button_text: label };
+              // ✅ اصلاح: text به جای button_text، بدون type
+              return { id, text: label };
             })
             .filter(Boolean);
           return btns.length ? { buttons: btns } : null;
         }).filter(Boolean);
+
         if (rows.length) {
+          // ✅ اصلاح: فقط rows، بدون resize_keyboard و on_time_keyboard
           body.chat_keypad = { rows };
         }
       }
       return body;
     };
 
-    let body = buildBody(true);
-    let r = await api(token, 'sendMessage', body);
+    const withKp = buildBody(true);
+    if (withKp.chat_keypad) {
+      console.log('[BOT_KP_BODY]', JSON.stringify(withKp.chat_keypad).substring(0, 220));
+    }
 
-    if (!r.ok && r.status === 'INVALID_INPUT' && body.chat_keypad) {
-      console.log('[BOT_SEND_ERR] keypad INVALID_INPUT → retry plain');
+    let r = await api(token, 'sendMessage', withKp);
+
+    if (!r.ok && r.status === 'INVALID_INPUT' && withKp.chat_keypad) {
+      console.log('[BOT_KP_ERR]', JSON.stringify(r.data || {}).substring(0, 250));
       await sleep(2000);
       _lastSendAt = Date.now();
       r = await api(token, 'sendMessage', buildBody(false));
@@ -135,14 +148,11 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
       r = await api(token, 'sendMessage', buildBody(false));
     }
 
-    if (!r.ok) {
-      console.log('[BOT_SEND_FAIL]', r.status);
-      return '';
-    }
+    if (!r.ok) { console.log('[BOT_SEND_FAIL]', r.status); return ''; }
 
     const d: any = r.data || {};
     const msgId = String(d.message_id || (d.data && d.data.message_id) || (d.result && d.result.message_id) || '');
-    console.log('[BOT_SENT_OK]', chatId.substring(0, 15));
+    console.log('[BOT_SENT_OK]', chatId.substring(0, 15), withKp.chat_keypad ? '(keypad accepted)' : '(plain)');
     return msgId;
   });
 }

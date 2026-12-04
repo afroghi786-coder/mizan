@@ -1,6 +1,8 @@
+import { getProducts as mzGetProducts } from './lib.offline';
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Modal, TextInput, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { getProducts } from './lib.offline';
+import { getParties, getBanks, getShippings } from './lib.offline';
 import { startUnifiedSalesBots, stopUnifiedSalesBots } from './lib.assistant.sales.unified';
 import { rubikaSendMessage, buildChannelPostText, rubikaSendPhoto, resetBotOffset, rubikaRemoveWebhook, forceFixBot, getBotLastError } from './lib.assistant.rubika';
 import * as ImagePicker from 'expo-image-picker';
@@ -8,8 +10,92 @@ import AsyncStorage from './lib.storage';
 import {
   getBotConfig, getWatcherConfig, getWatcherSources, getAdsConfig,
   getOrders, getRateSnapshots, getRateSummary, getAdsQueue, getAdsHistory,
-  getAssistantInvoices, approveAssistantInvoice, deleteAssistantInvoice, transferAssistantInvoice, issueAssistantInvoice,
+  getAssistantInvoices, updateAssistantInvoice, approveAssistantInvoice, deleteAssistantInvoice, transferAssistantInvoice, issueAssistantInvoice,
 } from './lib.assistant';
+
+// --- Autocomplete سبک برای انتخاب مدل (مستقل، بدون وابستگی به App.tsx) ---
+const InlineAutocomplete = ({ value, onChange, onSelect, options, placeholder, width }: any) => {
+  const [open, setOpen] = React.useState(false);
+  const q = String(value || '').trim().toLowerCase();
+  const list = React.useMemo(() => {
+    const arr = Array.isArray(options) ? options.filter(Boolean).map((x: any) => String(x)) : [];
+    const f = q ? arr.filter((o: string) => o.toLowerCase().includes(q)) : arr;
+    console.log('[AUTOCOMPLETE] لیست فیلتر شده:', f.length, 'از', arr.length);
+    return f; // حذف محدودیت 50 تایی
+  }, [options, q]);
+
+const openEditModal = (inv: any) => {
+    console.log('[OPEN_EDIT] باز کردن مودال برای فاکتور:', inv.invoice_number);
+    console.log('[OPEN_EDIT] نمونه آیتم دریافتی از دیتابیس:', inv.items ? inv.items[0] : 'بدون آیتم');
+    
+    setEditInv({ ...inv, invoiceDiscount: Number(inv.invoiceDiscount || inv.invoice_discount || 0) });
+    setEditName(String(inv.customer_name || inv.name || ''));
+    setEditPhone(String(inv.phone || ''));
+    setEditAddress(String(inv.customer_address || inv.address || ''));
+    setEditShipping(String(inv.customer_shipping || inv.shipping || ''));
+    
+    setEditItems((Array.isArray(inv.items) ? inv.items : []).map((r: any) => {
+      // نگاشت دقیق: دیتابیس 'code' و 'name' ذخیره می‌کند، اما UI به 'modelCode' و 'modelName' نیاز دارد
+      return {
+        rowId: r.id || r.rowId || null,
+        modelCode: r.code || r.modelCode || '',
+        modelName: r.name || r.modelName || '',
+        quantity: r.qty || r.quantity || 0,
+        priceUnit: r.priceUnit || 0,
+        discount: r.discount || 0,
+        payment: r.payment || 0,
+        description: r.description || '',
+        depositDate: r.depositDate || r.deposit_date || '',
+        bankName: r.bankName || r.bank_name || '',
+        accountHolder: r.accountHolder || r.account_holder || '',
+        accountHolderCode: r.accountHolderCode || r.account_holder_code || '',
+        shipping: r.shipping || '',
+        base_unit: r.base_unit || 'عدد',
+        pack_unit: r.pack_unit || 'بسته',
+        pack_size: Number(r.pack_size) || 0,
+        entered_unit: 'base',
+        entered_qty: r.qty || r.quantity || 0,
+        _deleted: false,
+        _new: false
+      };
+    }));
+    console.log('[OPEN_EDIT] نمونه آیتم نگاشت‌شده به State:', (Array.isArray(inv.items) ? inv.items : [])[0]);
+  };
+  return (
+    <View style={{ width: width || 180, position: 'relative', zIndex: 50 }}>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center' }}>
+        <TextInput
+          style={{ flex: 1, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'right', backgroundColor: '#fff' }}
+          value={String(value || '')}
+          onChangeText={(v: string) => { onChange(v); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 250)}
+          placeholder={placeholder || 'نام مدل...'}
+          placeholderTextColor="#94a3b8"
+        />
+        <TouchableOpacity onPress={() => setOpen(!open)} style={{ paddingHorizontal: 4, paddingVertical: 6 }}>
+          <Text style={{ fontSize: 10, color: '#64748b' }}>▾</Text>
+        </TouchableOpacity>
+      </View>
+      {open && list.length > 0 && (
+        <View style={{ position: 'absolute', top: 32, right: 0, width: 230, backgroundColor: '#fff', borderWidth: 1, borderColor: '#7c3aed', borderRadius: 4, maxHeight: 190, zIndex: 9999, elevation: 10 }}>
+          <ScrollView nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
+            {list.map((opt: string, idx: number) => (
+              <TouchableOpacity
+                key={idx}
+                onPress={() => { onSelect(opt); setOpen(false); }}
+                style={{ paddingVertical: 7, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', backgroundColor: idx % 2 === 0 ? '#fff' : '#f8fafc' }}
+              >
+                <Text style={{ fontSize: 11, color: '#1e293b', textAlign: 'right' }}>{opt}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+    </View>
+  );
+};
+
 
 const AUDIT_KEY = '@mizan_audit_events';
 
@@ -31,7 +117,7 @@ if (typeof globalThis !== 'undefined') {
   };
 }
 
-export default function AssistantHome({ showToast }: any) {
+export default function AssistantHome({ showToast, InvoiceHost }: any) {
 
   // [SALES_UNIFIED] راه‌اندازی هم‌زمان و مستقیم ربات فروش برای پیام‌رسان‌های فعال
   useEffect(() => {
@@ -53,6 +139,9 @@ export default function AssistantHome({ showToast }: any) {
         console.log('[SALES_UNIFIED_INIT_ERR]', e?.message || e);
       }
     })();
+
+  
+
     return () => {
       alive = false;
       try { stopUnifiedSalesBots(); } catch {}
@@ -69,6 +158,180 @@ export default function AssistantHome({ showToast }: any) {
   const [ads, setAds] = useState<any>({});
   const [orders, setOrders] = useState<any[]>([]);
   const [assistantInvoices, setAssistantInvoices] = useState<any[]>([]);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersStatus, setOrdersStatus] = useState('all');
+  const [ordersSearch, setOrdersSearch] = useState('');
+  const [editInv, setEditInv] = useState<any>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editShipping, setEditShipping] = useState('');
+  const [editItems, setEditItems] = useState<any[]>([]);
+  const [editSaving, setEditSaving] = useState(false);
+
+  const setModel = (i: number, v: string) => {
+    console.log('[SET_MODEL] انتخاب شد:', v, '| تعداد محصولات:', mzProds.length);
+    const p = (mzProds || []).find((x: any) => String(x.name || '').trim() === String(v).trim());
+    console.log('[SET_MODEL] محصول پیدا شد:', p ? p.name : 'NULL');
+    
+    setEditItems((prev: any[]) => {
+      const n = Array.isArray(prev) ? [...prev] : [];
+      const row: any = { ...(n[i] || {}) };
+      row.modelName = v;
+      if (p) {
+        row.modelCode = p.code || '';
+        row.priceUnit = Number(p.price) || 0;
+        row.base_unit = p.base_unit || 'عدد';
+        row.pack_unit = p.pack_unit || 'بسته';
+        row.pack_size = Number(p.pack_size) || 0;
+        row.entered_unit = 'base';
+        console.log('[SET_MODEL] فیلدها پر شدند:', { code: row.modelCode, price: row.priceUnit });
+      } else {
+        console.warn('[SET_MODEL] محصول پیدا نشد!');
+      }
+      n[i] = row;
+      return n;
+    });
+  };
+  const [mzProds, setMzProds] = React.useState<any[]>([]);
+
+  const [partiesList, setPartiesList] = React.useState<any[]>([]);
+  const [banksList, setBanksList] = React.useState<any[]>([]);
+  const [shippingsList, setShippingsList] = React.useState<any[]>([]);
+  const [partnersList, setPartnersList] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    (async () => {
+      try {
+        const p = await getParties(); setPartiesList(Array.isArray(p) ? p : []);
+        const b = await getBanks(); setBanksList(Array.isArray(b) ? b : []);
+        const s = await getShippings(); setShippingsList(Array.isArray(s) ? s : []);
+        const partners = await getPartners(); setPartnersList(Array.isArray(partners) ? partners : []);
+        console.log('[RESOURCES LOADED] parties:', partiesList.length, 'banks:', banksList.length, 'shippings:', shippingsList.length);
+      } catch (e) { console.error('[RESOURCES ERR]', e); }
+    })();
+  }, []);
+  React.useEffect(() => {
+    (async () => { 
+      try { 
+        const p = await mzGetProducts(); 
+        const arr = Array.isArray(p) ? p : [];
+        console.log('[AUTOCOMPLETE] تعداد محصولات خوانده‌شده:', arr.length);
+        if (arr.length > 0) console.log('[AUTOCOMPLETE] نمونه:', arr.slice(0, 3));
+        setMzProds(arr); 
+      } catch (e) { 
+        console.error('[AUTOCOMPLETE] خطا در خواندن محصولات:', e);
+      } 
+    })();
+  }, []);
+
+  // --- توابع ویرایش (Scope ایمن: بعد از Stateها) ---
+  const parseNum = (v: string) => Number(String(v).replace(/[^0-9.-]/g, '')) || 0;
+  const fmt = (n: number) => Number(n || 0).toLocaleString('en-US');
+
+  const delEditRow = (i: number) => { 
+    const n = [...editItems]; 
+    n[i]._deleted = !n[i]._deleted; 
+    setEditItems(n); 
+  };
+
+  const addEditRow = () => { 
+    setEditItems([...editItems, { 
+      rowId: null, modelCode: '', modelName: '', quantity: 0, priceUnit: 0, payment: 0, 
+      discount: 0, description: '', depositDate: new Date().toISOString().split('T')[0], 
+      bankName: '', accountHolder: '', accountHolderCode: '', shipping: '', 
+      base_unit: 'عدد', pack_unit: 'بسته', pack_size: 0, entered_unit: 'base', entered_qty: 0, 
+      _deleted: false, _new: true 
+    }]); 
+  };
+
+  const updEditRow = (i: number, f: string, v: any) => { 
+
+  const setModel = (i: number, v: string) => {
+    console.log('[SET_MODEL] انتخاب شد:', v, '| تعداد محصولات:', mzProds.length);
+    const p = (mzProds || []).find((x: any) => String(x.name || '').trim() === String(v).trim());
+    console.log('[SET_MODEL] محصول پیدا شد:', p ? p.name : 'NULL');
+    
+    setEditItems((prev: any[]) => {
+      const n = Array.isArray(prev) ? [...prev] : [];
+      const row: any = { ...(n[i] || {}) };
+      row.modelName = v;
+      if (p) {
+        row.modelCode = p.code || '';
+        row.priceUnit = Number(p.price) || 0;
+        row.base_unit = p.base_unit || 'عدد';
+        row.pack_unit = p.pack_unit || 'بسته';
+        row.pack_size = Number(p.pack_size) || 0;
+        row.entered_unit = 'base';
+        console.log('[SET_MODEL] فیلدها پر شدند:', { code: row.modelCode, price: row.priceUnit });
+      } else {
+        console.warn('[SET_MODEL] محصول پیدا نشد!');
+      }
+      n[i] = row;
+      return n;
+    });
+  };;
+    const n = [...editItems]; 
+    (n[i] as any)[f] = v; 
+    setEditItems(n); 
+  };
+
+  const __editRowsLive = editItems.filter((r: any) => !r._deleted);
+  const editItemsTotal = __editRowsLive.reduce((a: number, r: any) => 
+    a + Math.max(0, (Number(r.quantity) || 0) * (Number(r.priceUnit) || 0) - (Number(r.quantity) || 0) * (Number(r.discount) || 0)), 0);
+  const editDiscount = Math.max(0, Number(editInv?.invoiceDiscount) || 0);
+  const editPayable = Math.max(0, editItemsTotal - editDiscount);
+  const editPaid = __editRowsLive.reduce((a: number, r: any) => a + (Number(r.payment) || 0), 0);
+  const editBalance = editPayable - editPaid;
+
+  const saveAssistantEdit = async () => {
+    if (!editInv) return;
+    setEditSaving(true);
+    try {
+      const validRows = editItems.filter((r: any) => !r._deleted);
+      const rowTotal = validRows.reduce((a: number, r: any) => {
+        const line = (Number(r.quantity) || 0) * (Number(r.priceUnit) || 0);
+        const disc = (Number(r.quantity) || 0) * (Number(r.discount) || 0);
+        return a + Math.max(0, line - disc);
+      }, 0);
+      const finalTotal = Math.max(0, rowTotal - editDiscount);
+      const finalPaid = validRows.reduce((a: number, r: any) => a + (Number(r.payment) || 0), 0);
+      
+      await updateAssistantInvoice(editInv.id, {
+        customer_name: editName.trim(),
+        phone: editPhone.trim(),
+        customer_address: editAddress.trim(),
+        customer_shipping: editShipping.trim(),
+        invoiceDiscount: editDiscount,
+        items: validRows.map((r: any) => ({
+          code: r.modelCode,
+          name: r.modelName,
+          qty: Number(r.quantity) || 0,
+          priceUnit: Number(r.priceUnit) || 0,
+          discount: Number(r.discount) || 0,
+          payment: Number(r.payment) || 0,
+          description: r.description,
+          depositDate: r.depositDate,
+          bankName: r.bankName,
+          accountHolder: r.accountHolder,
+          accountHolderCode: r.accountHolderCode,
+          shipping: r.shipping
+        })),
+        total: finalTotal,
+        paid: finalPaid,
+        invoiceDiscount: editDiscount,
+        invoiceDiscount: editDiscount
+      });
+      
+      setAssistantInvoices(await getAssistantInvoices());
+      showToast?.('✅ سفارش با موفقیت ویرایش شد');
+      closeEditModal();
+    } catch (e: any) {
+      showToast?.(e?.message || 'خطا در ذخیره ویرایش', true);
+    } finally {
+      setEditSaving(false);
+    }
+  };
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [rateSummary, setRateSummary] = useState<any>({});
   const [adsQueue, setAdsQueue] = useState<any[]>([]);
@@ -174,6 +437,43 @@ export default function AssistantHome({ showToast }: any) {
       return sent;
     } catch { return 0; }
   };;
+
+  const openEditModal = (inv: any) => {
+    setEditInv({ ...inv, invoiceDiscount: inv.invoiceDiscount || 0 });
+    setEditName(String(inv.customer_name || ''));
+    setEditPhone(String(inv.phone || ''));
+    setEditAddress(String(inv.customer_address || ''));
+    setEditShipping(String(inv.customer_shipping || ''));
+    setEditItems(Array.isArray(inv.items) ? inv.items.map((it: any) => ({ ...it })) : []);
+  };
+
+  const closeEditModal = () => {
+    setEditInv(null);
+    setEditSaving(false);
+  };
+
+  const saveEditModal = async () => {
+    if (!editInv) return;
+    setEditSaving(true);
+    try {
+      const total = editItems.reduce((s: number, it: any) => s + Number(it.total || (Number(it.priceUnit || 0) * Number(it.qty || 0))), 0);
+      await updateAssistantInvoice(editInv.id, {
+        customer_name: editName.trim(),
+        phone: editPhone.trim(),
+        customer_address: editAddress.trim(),
+        customer_shipping: editShipping.trim(),
+        items: editItems,
+        total,
+      });
+      setAssistantInvoices(await getAssistantInvoices());
+      showToast?.('✅ سفارش ویرایش شد');
+      closeEditModal();
+    } catch (e: any) {
+      showToast?.(e?.message || 'خطا در ویرایش', true);
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   const openProductModal = () => {
     setProductSearch('');
@@ -310,6 +610,7 @@ export default function AssistantHome({ showToast }: any) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: '#0a1628' }} contentContainerStyle={{ padding: 12, paddingBottom: 120 }}>
+      {InvoiceHost ? <InvoiceHost /> : null}
       <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#f4d47a', textAlign: 'right', marginBottom: 4 }}>🤝 دستیار میزان</Text>
       <Text style={{ fontSize: 11, color: '#94a3b8', textAlign: 'right', marginBottom: 12 }}>
         داشبورد سه دستیار. برای پیکربندی، از تنظیمات → دستیار میزان استفاده کنید.
@@ -431,62 +732,183 @@ export default function AssistantHome({ showToast }: any) {
         </View>
       )}
 
-      {section === 'orders' && (
+      {section === 'orders' && (() => {
+        const __q = ordersSearch.trim().toLowerCase();
+        const __filtered = assistantInvoices.filter((x: any) => {
+          if (ordersStatus !== 'all' && x.status !== ordersStatus) return false;
+          if (!__q) return true;
+          const name = String(x.customer_name || '').toLowerCase();
+          const phone = String(x.phone || '').toLowerCase();
+          const inv = String(x.invoice_number || '').toLowerCase();
+          return name.includes(__q) || phone.includes(__q) || inv.includes(__q);
+        });
+        const __total = __filtered.length;
+        const __pageSize = 20;
+        const __totalPages = Math.max(1, Math.ceil(__total / __pageSize));
+        const __pg = Math.max(1, Math.min(ordersPage, __totalPages));
+        const __slice = __filtered.slice((__pg - 1) * __pageSize, __pg * __pageSize);
+        const __statusLabel = (s: string) => s === 'issued' ? '📤 صادرشده' : s === 'edited' ? '✏️ ویرایش‌شده' : s === 'approved' ? '✅ تأییدشده' : s === 'transferred' ? '📦 منتقل‌شده' : s === 'rejected' ? '❌ ردشده' : s;
+        return (
         <View>
-          <Text style={titleStyle}>🛒 فاکتورهای دستیار فروش ({assistantInvoices.length})</Text>
+          <Text style={titleStyle}>🛒 فاکتورهای دستیار فروش ({__total})</Text>
+
+          <TextInput
+            value={ordersSearch}
+            onChangeText={(v) => { setOrdersSearch(v); setOrdersPage(1); }}
+            placeholder="جستجو: نام مشتری، تلفن یا شماره فاکتور"
+            style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 6, padding: 8, marginBottom: 8, textAlign: 'right' }}
+          />
+
+          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+            {[
+              ['all', 'همه'],
+              ['issued', 'صادرشده'],
+              ['edited', 'ویرایش‌شده'],
+              ['approved', 'تأییدشده'],
+              ['transferred', 'منتقل‌شده'],
+              ['rejected', 'ردشده']
+            ].map(([k, label]) => (
+              <TouchableOpacity
+                key={k}
+                onPress={() => { setOrdersStatus(k); setOrdersPage(1); }}
+                style={{ backgroundColor: ordersStatus === k ? '#0ea5e9' : '#e2e8f0', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}
+              >
+                <Text style={{ color: ordersStatus === k ? '#fff' : '#334155', fontSize: 11, fontWeight: 'bold' }}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
           <TouchableOpacity onPress={addTestInvoice} style={{ backgroundColor: '#0ea5e9', padding: 8, borderRadius: 6, marginBottom: 10 }}>
             <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 11 }}>🧪 ثبت فاکتور آزمایشی</Text>
           </TouchableOpacity>
-          {assistantInvoices.length === 0 && <Text style={{ color: '#94a3b8', textAlign: 'center', padding: 20 }}>هیچ فاکتوری ثبت نشده.</Text>}
-          {assistantInvoices.filter((x: any) => x.status !== 'transferred').slice().reverse().map((inv: any) => (
-            <View key={inv.id} style={cardStyle}>
-              <View style={rowStyle}><Text style={labelStyle}>شماره فاکتور</Text><Text style={valueStyle}>{inv.invoice_number || '—'}</Text></View>
-              <View style={rowStyle}><Text style={labelStyle}>مشتری</Text><Text style={valueStyle}>{inv.customer_name || '—'}</Text></View>
-              <View style={rowStyle}><Text style={labelStyle}>تلفن</Text><Text style={valueStyle}>{inv.phone || '—'}</Text></View>
-              <View style={rowStyle}><Text style={labelStyle}>تعداد اقلام</Text><Text style={valueStyle}>{Array.isArray(inv.items) ? inv.items.length : 0}</Text></View>
-              <View style={rowStyle}><Text style={labelStyle}>جمع کل</Text><Text style={valueStyle}>{money(inv.total)}</Text></View>
-              <View style={rowStyle}><Text style={labelStyle}>پرداخت‌شده</Text><Text style={valueStyle}>{money(inv.paid)}</Text></View>
-              <View style={rowStyle}><Text style={labelStyle}>وضعیت</Text><Text style={valueStyle}>{inv.status === 'issued' ? '📤 صادرشده' : inv.status === 'edited' ? '✏️ ویرایش‌شده' : inv.status === 'approved' ? '✅ تأییدشده' : inv.status === 'transferred' ? '📦 منتقل‌شده' : inv.status === 'rejected' ? '❌ ردشده' : inv.status}</Text></View>
 
-              {inv.status !== 'transferred' && inv.status !== 'rejected' && (
-                <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 10 }}>
-                  {inv.status === 'approved' ? (
-                    <TouchableOpacity onPress={async () => {
-                      try {
-                        await transferAssistantInvoice(inv.id);
-                        setAssistantInvoices(await getAssistantInvoices());
-                        showToast?.('📦 فاکتور به سیستم اصلی منتقل شد');
-                      } catch (e: any) {
-                        showToast?.(e?.message || 'خطا در انتقال', true);
-                      }
-                    }} style={{ flex: 2, backgroundColor: '#0ea5e9', padding: 8, borderRadius: 6 }}>
-                      <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 11 }}>📦 انتقال به سیستم اصلی</Text>
-                    </TouchableOpacity>
-                  ) : (
-                    <TouchableOpacity onPress={async () => {
-                      await approveAssistantInvoice(inv.id);
-                      setAssistantInvoices(await getAssistantInvoices());
-                      showToast?.('✅ فاکتور تأیید شد');
-                    }} style={{ flex: 1, backgroundColor: '#059669', padding: 8, borderRadius: 6 }}>
-                      <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 11 }}>✅ تأیید</Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity onPress={() => showToast?.('✏️ ویرایش در فاز بعدی فعال می‌شود')} style={{ flex: 1, backgroundColor: '#7c3aed', padding: 8, borderRadius: 6 }}>
-                    <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 11 }}>✏️ ویرایش</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={async () => {
-                    await deleteAssistantInvoice(inv.id);
-                    setAssistantInvoices(await getAssistantInvoices());
-                    showToast?.('🗑 فاکتور حذف شد');
-                  }} style={{ flex: 1, backgroundColor: '#dc2626', padding: 8, borderRadius: 6 }}>
-                    <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 11 }}>🗑 حذف</Text>
-                  </TouchableOpacity>
+          {__total === 0 && <Text style={{ color: '#94a3b8', textAlign: 'center', padding: 20 }}>هیچ فاکتوری ثبت نشده.</Text>}
+
+                    {/* هدر جدول */}
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 6, backgroundColor: '#f1f5f9', borderBottomWidth: 2, borderBottomColor: '#cbd5e1', marginBottom: 4, borderRadius: 6 }}>
+            <Text style={{ flex: 0.4, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>#</Text>
+            <Text style={{ flex: 1.2, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>تاریخ</Text>
+            <Text style={{ flex: 1.5, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>شماره فاکتور</Text>
+            <Text style={{ flex: 1.8, fontSize: 10, color: '#475569', textAlign: 'right', fontWeight: 'bold' }}>مشتری</Text>
+            <Text style={{ flex: 0.8, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>تعداد</Text>
+            <Text style={{ flex: 1.2, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>مبلغ کل</Text>
+            <Text style={{ flex: 1.2, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>پرداخت</Text>
+            <Text style={{ flex: 1.2, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>مانده</Text>
+            <Text style={{ flex: 0.8, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>وضعیت</Text>
+            <Text style={{ flex: 1.5, fontSize: 10, color: '#475569', textAlign: 'center', fontWeight: 'bold' }}>عملیات</Text>
+          </View>
+
+{__slice.map((inv: any, index: number) => {
+            const statusColor = (s: string) => {
+              if (s === 'approved' || s === 'transferred') return '#059669';
+              if (s === 'rejected') return '#dc2626';
+              if (s === 'edited') return '#f59e0b';
+              return '#64748b';
+            };
+            const statusLabel = (s: string) => {
+              if (s === 'approved') return 'تأیید شده';
+              if (s === 'transferred') return 'منتقل شده';
+              if (s === 'rejected') return 'رد شده';
+              if (s === 'edited') return 'ویرایش شده';
+              return 'در انتظار';
+            };
+            const fmt = (n: number) => Number(n || 0).toLocaleString('en-US');
+            const items = inv.items || [];
+            const rowTotal = items.reduce((a: number, r: any) => {
+              const line = (Number(r.qty || r.quantity) || 0) * (Number(r.priceUnit) || 0);
+              const disc = (Number(r.qty || r.quantity) || 0) * (Number(r.discount) || 0);
+              return a + Math.max(0, line - disc);
+            }, 0);
+            const invDisc = Number(inv.invoiceDiscount || 0);
+            const total = Math.max(0, rowTotal - invDisc);
+            const paid = Number(inv.paid || 0);
+            const balance = Math.abs(total - paid);
+            const itemCount = Array.isArray(inv.items) ? inv.items.length : 0;
+
+            return (
+              <View key={inv.id} style={{ flexDirection: 'row-reverse', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: '#e2e8f0', backgroundColor: index % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                <Text style={{ flex: 0.4, fontSize: 10, color: '#64748b', textAlign: 'center' }}>{((ordersPage - 1) * 20) + index + 1}</Text>
+                <Text style={{ flex: 1.2, fontSize: 10, color: '#475569', textAlign: 'center' }} numberOfLines={1}>
+                  {inv.created_at ? new Date(inv.created_at).toLocaleDateString('fa-IR') : '-'}
+                </Text>
+                <Text style={{ flex: 1.5, fontSize: 10, color: '#7c3aed', textAlign: 'center', fontWeight: '600' }} numberOfLines={1}>
+                  {inv.invoice_number || '-'}
+                </Text>
+                <Text style={{ flex: 1.8, fontSize: 10, color: '#1e293b', textAlign: 'right', fontWeight: '500' }} numberOfLines={1}>
+                  {inv.customer_name || '-'}
+                </Text>
+                <Text style={{ flex: 0.8, fontSize: 10, color: '#475569', textAlign: 'center' }}>{itemCount}</Text>
+                <Text style={{ flex: 1.2, fontSize: 10, color: '#1e293b', textAlign: 'center', fontWeight: '600' }}>{fmt(total)}</Text>
+                <Text style={{ flex: 1.2, fontSize: 10, color: '#059669', textAlign: 'center', fontWeight: '600' }}>{fmt(paid)}</Text>
+                <Text style={{ flex: 1.2, fontSize: 10, color: balance > 0 ? '#dc2626' : '#64748b', textAlign: 'center', fontWeight: '600' }}>{fmt(balance)}</Text>
+                
+                <View style={{ flex: 0.8, justifyContent: 'center', alignItems: 'center' }}>
+                  <View style={{ backgroundColor: statusColor(inv.status), paddingHorizontal: 6, paddingVertical: 3, borderRadius: 12 }}>
+                    <Text style={{ fontSize: 9, color: '#fff', textAlign: 'center', fontWeight: 'bold' }}>{statusLabel(inv.status)}</Text>
+                  </View>
                 </View>
-              )}
+
+                <View style={{ flex: 1.5, flexDirection: 'row', gap: 4, justifyContent: 'center', alignItems: 'center' }}>
+                  {inv.status !== 'transferred' && inv.status !== 'rejected' && (
+                    <>
+                      <TouchableOpacity onPress={() => openEditModal(inv)} style={{ backgroundColor: '#dbeafe', padding: 5, borderRadius: 4 }}>
+                        <Text style={{ fontSize: 12 }}>✏️</Text>
+                      </TouchableOpacity>
+                      {inv.status === 'approved' ? (
+                        <TouchableOpacity onPress={async () => {
+                          try {
+                            await transferAssistantInvoice(inv.id);
+                            setAssistantInvoices(await getAssistantInvoices());
+                            showToast?.('📦 منتقل شد');
+                          } catch (e: any) { showToast?.(e?.message || 'خطا', true); }
+                        }} style={{ backgroundColor: '#d1fae5', padding: 5, borderRadius: 4 }}>
+                          <Text style={{ fontSize: 12 }}>📦</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <TouchableOpacity onPress={async () => {
+                          await approveAssistantInvoice(inv.id);
+                          setAssistantInvoices(await getAssistantInvoices());
+                          showToast?.('✅ تأیید شد');
+                        }} style={{ backgroundColor: '#d1fae5', padding: 5, borderRadius: 4 }}>
+                          <Text style={{ fontSize: 12 }}>✅</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity onPress={async () => {
+                        await deleteAssistantInvoice(inv.id);
+                        setAssistantInvoices(await getAssistantInvoices());
+                        showToast?.('🗑 حذف شد');
+                      }} style={{ backgroundColor: '#fee2e2', padding: 5, borderRadius: 4 }}>
+                        <Text style={{ fontSize: 12 }}>🗑️</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+              </View>
+            );
+          })}
+
+          {__totalPages > 1 && (
+            <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 12 }}>
+              <TouchableOpacity
+                disabled={__pg <= 1}
+                onPress={() => setOrdersPage(__pg - 1)}
+                style={{ backgroundColor: __pg <= 1 ? '#e2e8f0' : '#0ea5e9', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6 }}
+              >
+                <Text style={{ color: __pg <= 1 ? '#94a3b8' : '#fff', fontSize: 11, fontWeight: 'bold' }}>صفحه قبل</Text>
+              </TouchableOpacity>
+              <Text style={{ fontSize: 11, fontWeight: 'bold' }}>صفحه {__pg} از {__totalPages}</Text>
+              <TouchableOpacity
+                disabled={__pg >= __totalPages}
+                onPress={() => setOrdersPage(__pg + 1)}
+                style={{ backgroundColor: __pg >= __totalPages ? '#e2e8f0' : '#0ea5e9', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6 }}
+              >
+                <Text style={{ color: __pg >= __totalPages ? '#94a3b8' : '#fff', fontSize: 11, fontWeight: 'bold' }}>صفحه بعد</Text>
+              </TouchableOpacity>
             </View>
-          ))}
+          )}
         </View>
-      )}
+        );
+      })()}
 
       {section === 'rates' && (
         <View>
@@ -541,6 +963,159 @@ export default function AssistantHome({ showToast }: any) {
           ))}
         </View>
       )}
+
+      <Modal visible={!!editInv} transparent animationType="slide" onRequestClose={closeEditModal}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}>
+          <View style={{ flex: 1, margin: 10, marginTop: 30, backgroundColor: '#fff', borderRadius: 8, overflow: 'hidden', borderWidth: 1, borderColor: '#cbd5e1' }}>
+            
+            <View style={{ padding: 12, backgroundColor: '#c0392b', flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
+              <TouchableOpacity onPress={closeEditModal} style={{ padding: 4 }}><Text style={{ color: '#fff', fontSize: 16, fontWeight: 'bold' }}>← بازگشت</Text></TouchableOpacity>
+              <View style={{ flex: 1, marginRight: 10, alignItems: 'flex-end' }}>
+                <Text style={{ color: '#fff', fontSize: 14, fontWeight: 'bold' }}>✏️ {editInv?.invoice_number || '—'}</Text>
+                <Text style={{ color: '#fff', fontSize: 11, opacity: 0.9 }}>{editName} | {editInv?.customer_code || '—'} | {editItems.filter((x:any)=>!x._deleted).length} ردیف</Text>
+              </View>
+            </View>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1, backgroundColor: '#ffffff' }}>
+              <View style={{ minWidth: 1400 }}>
+                <View style={{ flexDirection: 'row-reverse', backgroundColor: '#f1f5f9', borderBottomWidth: 2, borderColor: '#cbd5e1', paddingVertical: 8, paddingHorizontal: 4 }}>
+                  <Text style={{ width: 36, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>#</Text>
+                  <Text style={{ width: 90, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>کد</Text>
+                  <Text style={{ width: 180, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>نام مدل</Text>
+                  <Text style={{ width: 80, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>تعداد</Text>
+                  <Text style={{ width: 70, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>واحد</Text>
+                  <Text style={{ width: 110, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>قیمت</Text>
+                  <Text style={{ width: 80, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>تخفیف</Text>
+                  <Text style={{ width: 100, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>مبلغ</Text>
+                  <Text style={{ width: 100, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>پرداخت</Text>
+                  <Text style={{ width: 100, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>مانده</Text>
+                  <Text style={{ width: 140, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>تاریخ واریز</Text>
+                  <Text style={{ width: 100, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>بانک</Text>
+                  <Text style={{ width: 130, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>صاحب حساب</Text>
+                  <Text style={{ width: 110, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>کد صاحب</Text>
+                  <Text style={{ width: 140, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>شرح</Text>
+                  <Text style={{ width: 130, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>باربری</Text>
+                  <Text style={{ width: 56, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>حذف</Text>
+                </View>
+
+                {editItems.map((r: any, i: number) => {
+                  const lt = Math.max(0, ((Number(r.quantity) || 0) * (Number(r.priceUnit) || 0)) - ((Number(r.quantity) || 0) * (Number(r.discount) || 0)));
+                  const __liveRows = editItems.filter((x: any) => !x._deleted);
+                  const __invDisc = Math.max(0, Number(editInv?.invoiceDiscount) || 0);
+                  const __remOf = (x: any) => Math.max(0, (((Number(x.quantity) || 0) * (Number(x.priceUnit) || 0)) - ((Number(x.quantity) || 0) * (Number(x.discount) || 0))) - (Number(x.payment) || 0));
+                  const __rowRem = __remOf(r);
+                  const __sumRem = __liveRows.reduce((a2: number, x: any) => a2 + __remOf(x), 0);
+                  const __share = __sumRem > 0 ? (__rowRem / __sumRem) : (1 / Math.max(1, __liveRows.length));
+                  const lb = Math.max(0, Math.round(lt - (Number(r.payment) || 0) - (__invDisc * __share)));
+
+                  return (
+                    <View key={i} style={{ flexDirection: 'row-reverse', paddingVertical: 6, paddingHorizontal: 4, borderBottomWidth: 1, borderColor: '#e2e8f0', backgroundColor: r._deleted ? '#f1f5f9' : (i % 2 === 0 ? '#ffffff' : '#f8fafc'), opacity: r._deleted ? 0.5 : 1, alignItems: 'center' }}>
+                      <Text style={{ width: 36, textAlign: 'center', fontSize: 12, color: '#d4af37', fontWeight: 'bold' }}>{i + 1}</Text>
+                      <View style={{ width: 90, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={r.modelCode} onChangeText={(v) => updEditRow(i, 'modelCode', v)} editable={!r._deleted} /></View>
+                      <View style={{ width: 180, paddingHorizontal: 2 }}>
+    <InlineAutocomplete
+      value={r.modelName}
+      onChange={(v: string) => updEditRow(i, 'modelName', v)}
+      onSelect={(v: string) => setModel(i, v)}
+      options={(mzProds || []).map((p: any) => p.name).filter(Boolean)}
+      placeholder="نام مدل..."
+      width={172}
+    />
+  </View>
+                      <View style={{ width: 80, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={String(r.entered_unit === 'pack' && Number(r.pack_size) > 0 ? (Number(r.quantity) / Number(r.pack_size)).toFixed(2) : (r.quantity || ''))} onChangeText={(v) => { const raw = parseNum(v); updEditRow(i, 'quantity', raw * (r.entered_unit === 'pack' && Number(r.pack_size) > 0 ? Number(r.pack_size) : 1)); }} keyboardType="numeric" editable={!r._deleted} /></View>
+                      <View style={{ width: 70, paddingHorizontal: 2, flexDirection: 'column', gap: 2 }}>
+                        <TouchableOpacity onPress={() => updEditRow(i, 'entered_unit', 'base')} style={{ padding: 2, borderRadius: 3, backgroundColor: r.entered_unit === 'base' ? '#7c3aed' : '#e2e8f0' }}><Text style={{ color: r.entered_unit === 'base' ? '#fff' : '#475569', fontSize: 8, textAlign: 'center' }}>{r.base_unit || 'عدد'}</Text></TouchableOpacity>
+                        <TouchableOpacity onPress={() => updEditRow(i, 'entered_unit', 'pack')} style={{ padding: 2, borderRadius: 3, backgroundColor: r.entered_unit === 'pack' ? '#7c3aed' : '#e2e8f0' }}><Text style={{ color: r.entered_unit === 'pack' ? '#fff' : '#475569', fontSize: 8, textAlign: 'center' }}>{r.pack_unit || 'بسته'}</Text></TouchableOpacity>
+                      </View>
+                      <View style={{ width: 110, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={String(r.priceUnit || '')} onChangeText={(v) => updEditRow(i, 'priceUnit', parseNum(v))} keyboardType="numeric" editable={!r._deleted} /></View>
+                      <View style={{ width: 80, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#f59e0b', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fffbeb' }} value={String(r.discount || '')} onChangeText={(v) => updEditRow(i, 'discount', parseNum(v))} keyboardType="numeric" editable={!r._deleted} /></View>
+                      <Text style={{ width: 100, textAlign: 'center', fontSize: 11, color: '#059669', fontWeight: 'bold' }}>{lt ? fmt(lt) : '—'}</Text>
+                      <View style={{ width: 100, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={String(r.payment || '')} onChangeText={(v) => updEditRow(i, 'payment', parseNum(v))} keyboardType="numeric" editable={!r._deleted} /></View>
+                      <Text style={{ width: 100, textAlign: 'center', fontSize: 11, color: lb > 0 ? '#dc2626' : '#059669', fontWeight: 'bold' }}>{lt ? fmt(lb) : '—'}</Text>
+                      <View style={{ width: 140, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={r.depositDate || ''} onChangeText={(v) => updEditRow(i, 'depositDate', v)} editable={!r._deleted} /></View>
+                      <View style={{ width: 100, paddingHorizontal: 2 }}>
+    <InlineAutocomplete
+      value={r.bankName}
+      onChange={(v: string) => updEditRow(i, 'bankName', v)}
+      options={(typeof banksList !== 'undefined' ? banksList : []).map((b: any) => b.name).filter(Boolean)}
+      placeholder="بانک"
+      width={92}
+    />
+  </View>
+                      <View style={{ width: 130, paddingHorizontal: 2 }}>
+    <InlineAutocomplete
+      value={r.accountHolder}
+      onChange={(v: string) => updEditRow(i, 'accountHolder', v)}
+      onSelect={(v: string) => {
+                        const allAccounts = [
+                          ...(typeof partiesList !== 'undefined' ? partiesList : []),
+                          ...(typeof partnersList !== 'undefined' ? partnersList : [])
+                        ];
+                        const account = allAccounts.find((p: any) => p.name === v);
+                        if (account) {
+                          updEditRow(i, 'accountHolderCode', account.code || '');
+                          if (account.bank) updEditRow(i, 'bankName', account.bank);
+                        }
+                      }}
+      options={(partiesList || []).map((p: any) => p.name).filter(Boolean)}
+      placeholder="صاحب حساب"
+      width={122}
+    />
+  </View>
+                      <View style={{ width: 110, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#f8fafc', color: '#059669', fontWeight: 'bold' }} value={r.accountHolderCode || ''} editable={false} /></View>
+                      <View style={{ width: 140, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'right', backgroundColor: '#fff' }} value={r.description || ''} onChangeText={(v) => updEditRow(i, 'description', v)} editable={!r._deleted} /></View>
+                      <View style={{ width: 130, paddingHorizontal: 2 }}>
+    <InlineAutocomplete
+      value={r.shipping}
+      onChange={(v: string) => updEditRow(i, 'shipping', v)}
+      options={(typeof shippingsList !== 'undefined' ? shippingsList : []).map((s: any) => s.name).filter(Boolean)}
+      placeholder="باربری"
+      width={122}
+    />
+  </View>
+                      <TouchableOpacity onPress={() => delEditRow(i)} style={{ width: 56, alignItems: 'center', justifyContent: 'center' }}>
+                        <Text style={{ fontSize: 18 }}>{r._deleted ? '↺' : '🗑️'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            <View style={{ padding: 8, backgroundColor: '#f8fafc', borderTopWidth: 1, borderColor: '#e2e8f0' }}>
+              <TouchableOpacity onPress={addEditRow} style={{ backgroundColor: '#0ea5e9', padding: 8, borderRadius: 6, alignItems: 'center' }}>
+                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 12 }}>➕ افزودن ردیف جدید</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ padding: 10, backgroundColor: '#fffbeb', borderTopWidth: 1, borderColor: '#f59e0b' }}>
+              <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <Text style={{ color: '#b45309', fontSize: 12, fontWeight: 'bold' }}>🏷️ تخفیف کل فاکتور:</Text>
+                <TextInput style={{ flex: 1, borderWidth: 1, borderColor: '#f59e0b', borderRadius: 4, padding: 6, fontSize: 12, textAlign: 'center', backgroundColor: '#fff' }} value={String(editDiscount)} onChangeText={(v) => { if(editInv) setEditInv({...editInv, invoiceDiscount: parseNum(v)}); }} keyboardType="numeric" />
+                <TouchableOpacity onPress={() => { if(editInv) setEditInv({...editInv, invoiceDiscount: 0}); }} style={{ backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#f59e0b', borderRadius: 4, paddingHorizontal: 8, paddingVertical: 4 }}><Text style={{ color: '#b45309', fontWeight: 'bold' }}>✕</Text></TouchableOpacity>
+              </View>
+              
+              <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 }}>
+                <Text style={{ color: '#475569', fontSize: 11 }}>جمع اقلام: <Text style={{ fontWeight: 'bold' }}>{fmt(editItemsTotal)}</Text></Text>
+                <Text style={{ color: '#b45309', fontSize: 11 }}>تخفیف: <Text style={{ fontWeight: 'bold' }}>{editDiscount ? '−' + fmt(editDiscount) : '—'}</Text></Text>
+                <Text style={{ color: '#1e293b', fontSize: 11, fontWeight: 'bold' }}>قابل پرداخت: {fmt(editPayable)}</Text>
+                <Text style={{ color: '#475569', fontSize: 11 }}>پرداخت: {fmt(editPaid)}</Text>
+                <Text style={{ color: editBalance > 0 ? '#dc2626' : editBalance < 0 ? '#2563eb' : '#059669', fontSize: 11, fontWeight: 'bold' }}>مانده: {editBalance < 0 ? 'بستانکاری ' + fmt(Math.abs(editBalance)) : fmt(editBalance)}</Text>
+              </View>
+            </View>
+
+            <View style={{ padding: 12, borderTopWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#f8fafc', flexDirection: 'row-reverse', gap: 8 }}>
+              <TouchableOpacity onPress={closeEditModal} style={{ flex: 1, backgroundColor: '#64748b', padding: 10, borderRadius: 6 }}>
+                <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 12 }}>↩️ انصراف</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={saveAssistantEdit} disabled={editSaving} style={{ flex: 2, backgroundColor: editSaving ? '#94a3b8' : '#059669', padding: 10, borderRadius: 6 }}>
+                <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 12 }}>{editSaving ? '⏳ در حال ذخیره...' : '💾 ذخیره ویرایش'}</Text>
+              </TouchableOpacity>
+            </View>
+
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       <Modal visible={showProductModal} transparent animationType="slide" onRequestClose={() => setShowProductModal(false)}>
         <KeyboardAvoidingView

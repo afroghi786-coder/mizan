@@ -219,13 +219,40 @@ export type AssistantInvoiceStatus = 'issued' | 'edited' | 'approved' | 'transfe
 
 export async function getAssistantInvoices() {
   const v = await _readJson(ASSISTANT_INVOICES_KEY, []);
-  return Array.isArray(v) ? v : [];
+  const arr = Array.isArray(v) ? v : [];
+  return arr.slice().sort((a: any, b: any) => {
+    const ta = new Date(a.created_at || 0).getTime() || 0;
+    const tb = new Date(b.created_at || 0).getTime() || 0;
+    return tb - ta;
+  });
 }
 
 export async function getAssistantInvoiceById(id: string) {
   const list = await getAssistantInvoices();
   return list.find((x: any) => x.id === id) || null;
 }
+
+export async function getAssistantInvoicesPaged(page: number = 1, pageSize: number = 20, statusFilter?: string) {
+  const all = await getAssistantInvoices();
+  const filtered = statusFilter ? all.filter((x: any) => x.status === statusFilter) : all;
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pg = Math.max(1, Math.min(page, totalPages));
+  const start = (pg - 1) * pageSize;
+  return {
+    items: filtered.slice(start, start + pageSize),
+    total,
+    page: pg,
+    pageSize,
+    totalPages,
+  };
+}
+
+export async function getAssistantInvoiceCount(): Promise<number> {
+  const all = await getAssistantInvoices();
+  return all.length;
+}
+
 
 export async function issueAssistantInvoice(inv: any) {
   const list = await getAssistantInvoices();
@@ -249,7 +276,11 @@ export async function issueAssistantInvoice(inv: any) {
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
-  await _writeJson(ASSISTANT_INVOICES_KEY, [...list, item]);
+  const newList = [...list, item];
+  if (newList.length > 5000) {
+    console.log('[assistant] invoice count exceeds 5000 — consider archiving transferred orders');
+  }
+  await _writeJson(ASSISTANT_INVOICES_KEY, newList);
   return item;
 }
 

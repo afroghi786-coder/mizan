@@ -131,8 +131,13 @@ export async function rubikaSendPhoto(token: string, chatId: string, imageUri: s
     if (!uploadUrl) return { ok: false, error: 'لینک آپلود دریافت نشد', raw: reqTxt.slice(0, 800) };
 
     const form = new FormData();
-    const file = new File(imageUri);
-    form.append('file', file);
+    let blob: any = null;
+    try {
+      const resp = await fetch(imageUri);
+      blob = await resp.blob();
+    } catch (e) { console.log('[SENDPHOTO_BLOB_ERR]', e && e.message); }
+    if (!blob) return { ok: false, error: 'خواندن تصویر ناموفق' };
+    form.append('file', blob, 'invoice.png');
 
     const upRes = await fetch(uploadUrl, { method: 'POST', body: form });
     const upTxt = await upRes.text();

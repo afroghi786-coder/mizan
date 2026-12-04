@@ -1,4 +1,5 @@
 import { saveAuthCache, tryOfflineLogin, saveOfflineSession, getOfflineSession, clearOfflineSession } from './lib.auth.offline';
+import { buildMizanInvoiceHtml } from './lib.invoice.template';
 import { __clearSeen } from "./lib.storage";
 import { startGlobalBotWorker } from './lib.bot.worker';
 import DashboardScreen from './components/DashboardScreen';
@@ -1326,6 +1327,43 @@ function getTabPins(settings: any): Record<string, string> {
 
 
 
+function InvoiceCaptureHost() {
+  const [job, setJob] = React.useState<any>(null);
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      try {
+        const g: any = globalThis as any;
+        const q = g.__mizanInvoiceCaptureQueue || [];
+        if (q.length && !job) setJob(q[0]);
+      } catch {}
+    }, 250);
+    return () => clearInterval(timer);
+  }, [job]);
+  const finish = (uri: string) => {
+    try {
+      const g: any = globalThis as any;
+      const q = g.__mizanInvoiceCaptureQueue || [];
+      const first = q.shift();
+      if (first && typeof first.resolve === 'function') first.resolve(uri || '');
+    } catch {}
+    setJob(null);
+  };
+  if (!job) return null;
+  return (
+    <View style={{ position: 'absolute', left: -9999, top: 0, width: 800, opacity: 0.01 }} pointerEvents="none">
+      <InvoiceView
+        invoice={job.data}
+        prods={[]}
+        autoCapture={true}
+        onCaptured={finish}
+        onBack={() => {}}
+        onNew={() => {}}
+        showToast={() => {}}
+      />
+    </View>
+  );
+}
+
 function MainApp({ showToast, onCycleTheme, langTick }: any) {
 
   const [showLang, setShowLang] = useState(false);
@@ -2007,7 +2045,7 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
 
       {tab === 'assistant' && (
         <ScrollView style={{ flex: 1, backgroundColor: '#0a1628' }} contentContainerStyle={{ padding: 12, paddingBottom: 120 }}>
-          <AssistantHome showToast={showToast} />
+          <AssistantHome showToast={showToast} InvoiceHost={InvoiceCaptureHost} />
         </ScrollView>
       )}
 
@@ -4738,6 +4776,25 @@ function PrintScreen({ showToast }: any) {
   const [loading, setLoading] = useState(false);
 
   const ref = useRef<View>(null);
+  useEffect(() => {
+    if (!autoCapture) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await new Promise(r => setTimeout(r, 400));
+        if (cancelled) return;
+        const uri = await captureRef(ref, Platform.OS === 'web'
+          ? { format: 'png', quality: 1 }
+          : { format: 'jpg', quality: 0.95 });
+        if (!cancelled) onCaptured?.(uri || '');
+      } catch (e: any) {
+        console.log('[A5_CAPTURE_ERR]', e && e.message);
+        if (!cancelled) onCaptured?.('');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [autoCapture, invoice && invoice.current && invoice.current.invoiceNumber]);
+
 
 
 
@@ -11067,7 +11124,7 @@ function ProductsSection({ showToast }: any) {
 }
 
 
-function InvoiceView({ invoice, prods, onBack, onNew, showToast }: any) {
+function InvoiceView({ invoice, prods, onBack, onNew, showToast, autoCapture, onCaptured }: any) {
 
   const ref = useRef<View>(null);
 
@@ -11093,54 +11150,7 @@ function InvoiceView({ invoice, prods, onBack, onNew, showToast }: any) {
           '</tr>'; }).join('');
         let words = '';
         try { if (typeof numToWords === 'function') words = String(numToWords(Number(tot.balance || 0)) || ''); } catch {}
-        const html = '<!DOCTYPE html><html dir="rtl" lang="fa"><head><meta charset="UTF-8"><title>فاکتور ' + esc(invoice.current?.invoiceNumber || '') + '</title>' +
-          '<style>' +
-          '@page { size: A4; margin: 10mm; }' +
-          '* { box-sizing: border-box; }' +
-          'body { font-family: Tahoma, Arial, sans-serif; font-size: 12px; color: #0f172a; margin:0; padding:0; }' +
-          '.header { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid #d4af37; padding-bottom:8px; margin-bottom:10px; }' +
-          '.brand { font-size:24px; font-weight:bold; color:#0f2438; }' +
-          '.slogan { font-size:11px; color:#64748b; margin-top:2px; }' +
-          '.meta { text-align:left; font-size:11px; color:#475569; line-height:1.7; }' +
-          '.title { text-align:center; font-size:20px; font-weight:bold; margin:8px 0 12px; color:#0f2438; }' +
-          '.info-grid { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }' +
-          '.info-item { border:1px solid #cbd5e1; border-radius:6px; padding:6px 10px; font-size:11px; background:#f8fafc; }' +
-          '.info-item b { color:#0f2438; }' +
-          'table { width:100%; border-collapse:collapse; margin-top:6px; }' +
-          'thead th { background:#0f2438; color:#fff; font-size:11px; padding:8px 6px; border:1px solid #0f2438; }' +
-          'tbody td { border:1px solid #e2e8f0; padding:7px 6px; font-size:11px; }' +
-          'tbody tr:nth-child(even) { background:#f8fafc; }' +
-          '.sum-box { margin-top:12px; border:1px solid #cbd5e1; border-radius:6px; padding:8px 12px; background:#f8fafc; }' +
-          '.sum-row { display:flex; justify-content:space-between; padding:4px 0; font-size:12px; }' +
-          '.sum-row b { color:#0f2438; }' +
-          '.words { margin-top:8px; border:1px dashed #059669; background:#f0fdf4; padding:6px; text-align:center; font-size:11px; font-weight:bold; }' +
-          '.footer { margin-top:16px; text-align:center; font-size:10px; color:#94a3b8; }' +
-          '</style></head><body>' +
-          '<div class="header">' +
-          '<div><div class="brand">⚖️ میزان</div><div class="slogan">حساب‌ها دقیق، معاملات امن، ذهن آسوده</div></div>' +
-          '<div class="meta"><div>📅 ' + esc(invoice.timeString || '') + '</div><div>🧾 شماره فاکتور: ' + esc(invoice.current?.invoiceNumber || '') + '</div></div>' +
-          '</div>' +
-          '<div class="title">فاکتور فروش</div>' +
-          '<div class="info-grid">' +
-          '<div class="info-item"><b>👤 نام:</b> ' + esc(invoice.customer?.name || '') + '</div>' +
-          '<div class="info-item"><b>📞 تلفن:</b> ' + esc(invoice.customer?.phone || '') + '</div>' +
-          '<div class="info-item"><b>کد:</b> ' + esc(invoice.customer?.code || '') + '</div>' +
-          '<div class="info-item"><b>📍 آدرس:</b> ' + esc(invoice.customer?.address || '—') + '</div>' +
-          '<div class="info-item"><b>🚚 باربری:</b> ' + esc(invoice.customer?.shipping || '—') + '</div>' +
-          '</div>' +
-          '<table><thead><tr>' +
-          '<th style="width:5%">#</th><th style="width:15%">کد مدل</th><th style="width:30%">نام مدل</th><th style="width:8%">قفسه</th><th style="width:8%">واحد پایه</th><th style="width:8%">واحد بسته</th><th style="width:16%">قیمت واحد</th><th style="width:18%">جمع</th>' +
-          '</tr></thead><tbody>' + itemsRows + '</tbody></table>' +
-          '<div class="sum-box">' +
-          '<div class="sum-row"><span>جمع فروش:</span><b>' + fmt(invoice.current?.sales || 0) + ' ' + esc(curLabel) + '</b></div>' +
-          '<div class="sum-row"><span>پرداخت:</span><b>' + fmt(invoice.current?.payments || 0) + ' ' + esc(curLabel) + '</b></div>' +
-          '<div class="sum-row"><span>مانده این فاکتور:</span><b>' + fmt(invoice.current?.balance || 0) + ' ' + esc(curLabel) + '</b></div>' +
-          (invoice.previous ? '<div class="sum-row"><span>مانده قبلی:</span><b>' + fmt(invoice.previous.balance || 0) + ' ' + esc(curLabel) + '</b></div>' : '') +
-          '<div class="sum-row"><span>مانده نهایی قابل پرداخت:</span><b>' + fmt(tot.balance || 0) + ' ' + esc(curLabel) + '</b></div>' +
-          '</div>' +
-          (words ? '<div class="words">مبلغ به حروف: ' + esc(words) + ' ' + esc(curLabel) + '</div>' : '') +
-          '<div class="footer">میزان — سند رسمی فاکتور</div>' +
-          '</body></html>';
+        const html = buildMizanInvoiceHtml({ invoice, prods, esc, fmt, numToWords, getCurrencySync });
         const r = await printHtml(html);
         showToast(r.ok ? '✅ ' + r.message : '❌ ' + r.message, !r.ok);
         return;

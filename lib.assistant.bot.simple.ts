@@ -85,6 +85,8 @@ function rememberKey(id: string, label: string): void {
 }
 
 /* ---------------- ارسال پیام (کیبورد برای APK) ---------------- */
+const _lastKpHash = new Map<string, string>();
+
 async function botSend(token: string, chatId: string, text: string, keypad?: any): Promise<string> {
   return enqueue(async () => {
     await loadKeys();
@@ -100,8 +102,12 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
     if (fireAt > now) await sleep(fireAt - now);
 
     const safeText = String(text || '').trim() || '—';
+    let __sentWithKp = false;
+    let __pendingKpHash = '';
 
     const buildBody = (withKeypad: boolean) => {
+      __sentWithKp = false;
+      __pendingKpHash = '';
       const body: any = { chat_id: chatId, text: safeText };
       if (withKeypad && keypad && Array.isArray(keypad.rows)) {
         const rows = keypad.rows.map((r: any) => {
@@ -112,7 +118,7 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
               const id = kpId(label);
               rememberKey(id, label);
               // ✅ اصلاح: text به جای button_text، بدون type
-              return { id, text: label };
+              return { id, type: 'Simple', button_text: label };
             })
             .filter(Boolean);
           return btns.length ? { buttons: btns } : null;
@@ -120,7 +126,14 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
 
         if (rows.length) {
           // ✅ اصلاح: فقط rows، بدون resize_keyboard و on_time_keyboard
-          body.chat_keypad = { rows };
+          const __hash = JSON.stringify(rows);
+          const __prev = _lastKpHash.get(chatId) || '';
+          if (__hash !== __prev) {
+            body.chat_keypad = { rows, resize_keyboard: true, on_time_keyboard: false };
+            body.chat_keypad_type = 'New';
+            __sentWithKp = true;
+            __pendingKpHash = __hash;
+          }
         }
       }
       return body;
@@ -149,10 +162,11 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
     }
 
     if (!r.ok) { console.log('[BOT_SEND_FAIL]', r.status); return ''; }
+    if (__sentWithKp && __pendingKpHash) _lastKpHash.set(chatId, __pendingKpHash);
 
     const d: any = r.data || {};
     const msgId = String(d.message_id || (d.data && d.data.message_id) || (d.result && d.result.message_id) || '');
-    console.log('[BOT_SENT_OK]', chatId.substring(0, 15), withKp.chat_keypad ? '(keypad accepted)' : '(plain)');
+    console.log('[BOT_SENT_OK]', chatId.substring(0, 15), r.status === 'OK' ? '(sent)' : '(fallback plain)');
     return msgId;
   });
 }
@@ -234,6 +248,25 @@ async function addAndNext(t: string, id: string, code: string, name: string, pri
 }
 
 /* ---------------- صدور فاکتور ---------------- */
+async function getCustomerPreviousBalanceLocal(customerCode: string, currentInvoiceNumber: string) {
+  try {
+    const { getSalesGrouped } = await import('./lib.offline');
+    const grouped = await getSalesGrouped();
+    let sales = 0, payments = 0;
+    for (const g of (grouped || [])) {
+      const code = String(g.customerCode || g.customer_code || '').trim();
+      const inv = String(g.invoice || g.invoice_number || '').trim();
+      if (code !== String(customerCode || '').trim()) continue;
+      if (currentInvoiceNumber && inv === String(currentInvoiceNumber).trim()) continue;
+      sales += Number(g.total || g.total_amount || 0) || 0;
+      payments += Number(g.paid || g.payment || 0) || 0;
+    }
+    return { sales, payments, balance: sales - payments };
+  } catch {
+    return { sales: 0, payments: 0, balance: 0 };
+  }
+}
+
 async function issueInv(t: string, id: string, st: any, cart: any[]) {
   if (!Array.isArray(cart) || !cart.length) { await botSend(t, id, '🛒 سبد خالی است.', { rows: [row(B_LIST), row(B_HOME)] }); return; }
 
@@ -251,7 +284,31 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
   } catch {}
 
   let cc = '';
-  try { const f = await findCustomerByPhoneOffline(st.phone || ''); if (f) cc = String(f.customer_code || f.code || ''); if (!cc) cc = await generateCustomerCode(); } catch { cc = 'M' + Date.now(); }
+  let __prev = { sales: 0, payments: 0, balance: 0 };
+  let __partyName = '';
+  try {
+    try {
+      const { lookupCustomerByPhone } = await import('./lib.offline');
+      const found = await lookupCustomerByPhone(st.phone || '');
+      if (found && (found.customer_code || found.code)) {
+        cc = String(found.customer_code || found.code || '');
+        __partyName = String(found.customer_name || found.name || '');
+      }
+      if (!cc) {
+        const f2 = await findCustomerByPhoneOffline(st.phone || '');
+        if (f2) cc = String(f2.customer_code || f2.code || '');
+      }
+      if (!cc) cc = await generateCustomerCode();
+      __prev = await getCustomerPreviousBalanceLocal(cc, '');
+      if (!__partyName) {
+        const gs = await (await import('./lib.offline')).getSalesGrouped();
+        const first = (gs || []).find((g: any) => String(g.customerCode || g.customer_code || '') === cc && (g.name || g.customer_name));
+        if (first) __partyName = String(first.name || first.customer_name || '');
+      }
+    } catch {
+      if (!cc) cc = await generateCustomerCode();
+    }
+  } catch { cc = 'M' + Date.now(); }
   let inv = '';
   try { inv = 'BOT-' + (await generateInvoiceNumber()); } catch { inv = 'BOT-' + Date.now(); }
 
@@ -262,15 +319,76 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
       customer_address: String(st.address || ''), customer_shipping: String(st.shipping || ''),
       customer_code: cc, items, total_amount: tot, status: 'issued',
       created_at: new Date().toISOString(), source: 'rubika',
-    });
+          invoice_discount: 0,
+      payment_amount: 0,
+      invoice_date: new Date().toISOString(),
+      pay_date: '',
+      note: '',
+      receiver_name: '',
+      receiver_code: '',
+      receiver_bank: '',
+      receiver_account: '',
+});
   } catch (e: any) { console.log('[INV_ERR]', e && e.message); }
 
   try { await AsyncStorage.setItem(K_LASTINV(id), JSON.stringify({ sig, ts: Date.now(), inv, cc })); } catch {}
 
-  let tx = '🧾 فاکتور دستیار صادر شد\n\n🔢 شماره: ' + inv + '\n🆔 کد مشتری: ' + cc + '\n\n';
-  items.forEach((it, i) => { tx += (i + 1) + '. ' + it.name + '\n   ' + it.qty + ' × ' + fmt(it.priceUnit) + ' = ' + fmt(it.total) + '\n'; });
-  tx += '\n💰 مبلغ قابل پرداخت: ' + fmt(tot) + ' افغانی\n\nبرای ثبت واریز، دکمه «💰 واریزی» را بزنید.';
+    const __invNow = new Date();
+  const __invPad = (n: number) => String(n).padStart(2, '0');
+  const __invDate = __invNow.getFullYear() + '/' + __invPad(__invNow.getMonth() + 1) + '/' + __invPad(__invNow.getDate()) + ' ' + __invPad(__invNow.getHours()) + ':' + __invPad(__invNow.getMinutes());
+  const __sep = '━━━━━━━━━━━━━━━━━━━━';
+  const __invNowB = new Date();
+  const __invPadB = (n: number) => String(n).padStart(2, '0');
+  const __invDateB = __invNowB.getFullYear() + '/' + __invPadB(__invNowB.getMonth() + 1) + '/' + __invPadB(__invNowB.getDate()) + ' ' + __invPadB(__invNowB.getHours()) + ':' + __invPadB(__invNowB.getMinutes());
+  const __sepB = '━━━━━━━━━━━━━━━━━━━━';
+  let tx = '📄 فاکتور رسمی فروش میزان\n' + __sepB + '\n';
+  tx += '🔢 شماره: ' + inv + '\n';
+  tx += '📅 تاریخ: ' + __invDateB + '\n';
+  tx += '👤 مشتری: ' + (st.name || __partyName || '-') + '\n';
+  tx += '📞 تلفن: ' + (st.phone || '-') + '\n';
+  if (st.address) tx += '📍 آدرس: ' + st.address + '\n';
+  if (st.shipping) tx += '🚚 باربری: ' + st.shipping + '\n';
+  tx += '🆔 کد مشتری: ' + cc + '\n';
+  tx += __sepB + '\n🧾 اقلام:\n';
+  items.forEach((it, i) => { tx += (i + 1) + '. ' + it.name + ' (کد ' + it.code + ')\n   ' + it.qty + ' × ' + fmt(it.priceUnit) + ' = ' + fmt(it.total) + ' افغانی\n'; });
+  tx += __sepB + '\n';
+  tx += '💰 جمع این فاکتور: ' + fmt(tot) + ' افغانی\n';
+  tx += '📊 فروش قبلی: ' + fmt(__prev.sales) + ' افغانی\n';
+  tx += '💳 پرداخت قبلی: ' + fmt(__prev.payments) + ' افغانی\n';
+  tx += '📉 بدهی قبلی: ' + fmt(__prev.balance) + ' افغانی\n';
+  tx += '💵 جمع قابل پرداخت: ' + fmt(__prev.balance + tot) + ' افغانی\n';
+  tx += __sepB + '\n💡 برای ثبت واریز، دکمه «💰 واریزی» را بزنید.';
   await botSend(t, id, tx, { rows: [row(B_PAYMENT), row(B_HOME)] });
+  try {
+    const __sendA5Image = async (dest: string) => {
+      try {
+        const { requestInvoiceImage } = await import('./lib.invoice.capture');
+        const rub = await import('./lib.assistant.rubika');
+        const items2 = items.map((it: any) => ({
+          modelCode: it.code, modelName: it.name, shelf: it.shelf || '',
+          quantity: it.qty, priceUnit: it.priceUnit, total: it.total,
+        }));
+        const data = {
+          customer: { name: st.name || '', phone: st.phone || '', code: cc, address: st.address || '', shipping: st.shipping || '' },
+          current: { invoiceNumber: inv, items: items2, sales: tot, payments: 0, balance: tot },
+          previous: (__prev.balance ? { balance: __prev.balance } : null),
+          totals: { sales: tot, payments: 0, balance: tot + (__prev.balance || 0) },
+          timeString: new Date().toLocaleString('fa-IR'),
+        };
+        const uri = await requestInvoiceImage(data);
+        if (!uri) { console.log('[A5_IMG_EMPTY]'); return; }
+        const res = await rub.rubikaSendPhoto(t, dest, uri, '🧾 فاکتور ' + inv);
+        if (!res.ok) console.log('[A5_IMG_FAIL]', res.error);
+      } catch (e: any) { console.log('[A5_IMG_ERR]', e && e.message); }
+    };
+    await __sendA5Image(id);
+    try {
+      const cfg2 = await getBotConfig();
+      const adm2 = String((cfg2 && cfg2.rubika_admin_chat_id) || '').trim();
+      if (adm2 && adm2 !== id) await __sendA5Image(adm2);
+    } catch {}
+  } catch (e: any) { console.log('[A5_WRAP_ERR]', e && e.message); }
+
 
   try {
     const cfg = await getBotConfig();
@@ -315,8 +433,8 @@ function parsePaymentForm(rawText: string) {
     const t = line.trim();
     if (!t || /^[-=]+$/.test(t) || t.startsWith('💰') || t.startsWith('فرم را')) continue;
     let m: any;
-    if ((m = t.match(/^مبلغ\s*[:：]\s*(.*)$/))) { info.amount = dig(m[1]); continue; }
-    if ((m = t.match(/^تاریخ\s*[:：]\s*(.*)$/))) { info.date = m[1].trim(); continue; }
+    if ((m = t.match(/^مبلغ(?:\s*پرداختی)?\s*[:：]\s*(.*)$/))) { info.amount = dig(m[1]); continue; }
+    if ((m = t.match(/^تاریخ(?:\s*واریز)?(?:\s*\([^)]*\))?\s*[:：]\s*(.*)$/))) { info.date = m[1].trim(); continue; }
     if ((m = t.match(/^نام بانک\s*[:：]\s*(.*)$/))) { info.bank = m[1].trim(); continue; }
     if ((m = t.match(/^صاحب حساب\s*[:：]\s*(.*)$/))) { info.accountHolder = m[1].trim(); continue; }
     if ((m = t.match(/^شماره فاکتور\s*[:：]\s*(.*)$/))) { info.invoiceNumber = m[1].trim(); continue; }
@@ -334,9 +452,10 @@ async function savePayment(t: string, id: string, payment: any) {
     await botSend(t, id, '⚠️ شماره فاکتور الزامی است.\nفرم را دوباره پر کنید.', { rows: [row(B_PAYMENT), row(B_CANCEL), row(B_HOME)] });
     return;
   }
-  if (!payment.date) {
-    await botSend(t, id, '⚠️ تاریخ واریز الزامی است.\nفرم را دوباره پر کنید.', { rows: [row(B_PAYMENT), row(B_CANCEL), row(B_HOME)] });
-    return;
+  if (!payment.date || !String(payment.date).trim()) {
+    const __n = new Date();
+    const __p = (n: number) => String(n).padStart(2, '0');
+    payment.date = __n.getFullYear() + '/' + __p(__n.getMonth() + 1) + '/' + __p(__n.getDate()) + ' ' + __p(__n.getHours()) + ':' + __p(__n.getMinutes()) + ':' + __p(__n.getSeconds());
   }
 
   // بارگذاری لیست واریزها
@@ -437,30 +556,46 @@ function _mzUnits(prods: any[], cfg: any) {
 
 function _mzForm(prods: any[], cfg: any, cartItems?: any[]): string {
   const u = _mzUnits(prods, cfg);
-  const cols = ['ردیف', 'کد مدل']; if (u.showPack) cols.push(u.packLabel); if (u.showBase) cols.push(u.baseLabel);
-  const head = cols.join(' | '); const sep = '-'.repeat(Math.max(24, head.length + 14));
   const cartArr = Array.isArray(cartItems) ? cartItems : [];
+  const numPad = (v: string, w: number) => { let s = String(v || ''); while (s.length < w) s = ' ' + s; return s.slice(-w); };
+  const txtPad = (v: string, w: number) => { let s = String(v || ''); while (s.length < w) s = s + ' '; return s.slice(0, w); };
+  const header = ['ردیف', txtPad('کد مدل', 12)];
+  if (u.showPack) header.push(numPad(u.packLabel, 10));
+  if (u.showBase) header.push(numPad(u.baseLabel, 10));
+  const head = header.join(' | ');
+  const sep = '─'.repeat(Math.max(30, head.length + 6));
   let rows = '';
   for (let i = 1; i <= 15; i++) {
     const fa = String(i).replace(/[0-9]/g, (d: string) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-    const pad = i < 10 ? ' ' + fa + ' ' : fa;
     const ci = cartArr[i - 1];
-    const codeCell = ci && ci.code ? String(ci.code) : '       ';
-    const packCell = ci && ci.qty ? String(ci.qty) : '         ';
-    const c = [pad, codeCell]; if (u.showPack) c.push(packCell); if (u.showBase) c.push('        ');
+    const codeCell = txtPad(ci && ci.code ? String(ci.code) : '', 12);
+    const packCell = numPad(ci && ci.qty ? String(ci.qty) : '', 10);
+    const baseCell = numPad('', 10);
+    const c = [numPad(fa, 5), codeCell];
+    if (u.showPack) c.push(packCell);
+    if (u.showBase) c.push(baseCell);
     rows += c.join(' | ') + '\n' + sep + '\n';
   }
   return [
-    '⚖️ میزان', 'حساب‌ها دقیق، معاملات امن، ذهن آسوده',
-    '---------------------------------------',
+    '⚖️ میزان',
+    'حساب‌ها دقیق، معاملات امن، ذهن آسوده',
+    sep,
     '🧾 فرم سفارش فروش',
-    '---------------------------------------',
-    'نام:', 'تلفن:', 'آدرس:', 'باربری:',
-    '---------------------------------------',
-    head, sep, rows.trimEnd(),
-    '---------------------------------------',
+    sep,
+    'نام:',
+    sep,
+    'تلفن:',
+    sep,
+    'آدرس:',
+    sep,
+    'باربری:',
+    sep,
+    head,
+    sep,
+    rows.trimEnd(),
+    sep,
     'توضیحات:',
-    '---------------------------------------',
+    sep,
     'فرم را کپی کنید، در ستون‌ها پر کنید و بفرستید.',
   ].join('\n');
 }
@@ -507,19 +642,37 @@ function _mzParse(rawText: string, prods: any[], cfg: any) {
 }
 
 function _mzPreview(draft: any): string {
-  const out = ['⚖️ میزان', '🧾 پیش‌نمایش فاکتور فروش (قابل ویرایش)', '---------------------------------------',
-    'نام: ' + (draft.info.name || '-'), 'تلفن: ' + (draft.info.phone || '-'), 'آدرس: ' + (draft.info.address || '-'), 'باربری: ' + (draft.info.shipping || '-')];
+  const sep = '─'.repeat(40);
+  const out = [
+    '⚖️ میزان',
+    'حساب‌ها دقیق، معاملات امن، ذهن آسوده',
+    sep,
+    '🧾 پیش‌نمایش فاکتور فروش (قابل ویرایش)',
+    sep,
+    'نام: ' + (draft.info.name || '-'),
+    'تلفن: ' + (draft.info.phone || '-'),
+    'آدرس: ' + (draft.info.address || '-'),
+    'باربری: ' + (draft.info.shipping || '-'),
+  ];
   if (draft.info.note) out.push('توضیحات: ' + draft.info.note);
-  out.push('---------------------------------------');
+  out.push(sep);
   draft.items.forEach((it: any, i: number) => {
-    const qp: string[] = []; if (it.packQty > 0) qp.push(it.packQty + ' ' + it.packLabel); if (it.baseQty > 0) qp.push(it.baseQty + ' ' + it.baseLabel);
+    const qp: string[] = [];
+    if (it.packQty > 0) qp.push(it.packQty + ' ' + it.packLabel);
+    if (it.baseQty > 0) qp.push(it.baseQty + ' ' + it.baseLabel);
     out.push((i + 1) + ') ' + it.name + ' [' + it.code + ']' + (it.found ? '' : ' (بررسی شود)'));
     out.push('   تعداد: ' + (qp.join(' + ') || '0') + ' | فی: ' + fmt(it.unitPrice) + ' | جمع: ' + fmt(it.lineTotal));
+    out.push(sep);
   });
-  out.push('---------------------------------------',
-    'جمع اقلام: ' + fmt(draft.subtotal), 'قابل پرداخت: ' + fmt(draft.payable),
-    '---------------------------------------',
-    'برای تایید نهایی «تایید» را بفرستید؛ یا فرم اصلاح‌شده را بفرستید.');
+  out.push(
+    'جمع اقلام: ' + fmt(draft.subtotal),
+    'تخفیف: ' + fmt(draft.discount),
+    'قابل پرداخت: ' + fmt(draft.payable),
+    'پرداخت: ' + fmt(draft.paid),
+    'مانده: ' + fmt(draft.remaining),
+    sep,
+    'برای تایید نهایی کلمه «تایید» بفرستید؛ یا فرم اصلاح‌شده را بفرستید.'
+  );
   return out.join('\n');
 }
 
@@ -661,12 +814,44 @@ async function handle(t: string, id: string, text: string, msgId: string): Promi
         await botSend(t, id, '🚚 باربری؟ (اگر ندارد: ندارد)', { rows: [row('باربری ندارد'), row(B_HOME)] }); return;
       }
       if (st.step === 'ask_shipping') {
-        const c = await getCart(id);
-        if (!c.length) { await clearState(id); await showMenu(t, id); return; }
-        const finalSt = { name: st.name, phone: st.phone, address: st.address, shipping: raw.slice(0, 80) };
-        await clearState(id); await setCart(id, []);
-        await issueInv(t, id, finalSt, c); return;
+      const c = await getCart(id);
+      if (!c.length) { await clearState(id); await showMenu(t, id); return; }
+      const pending = { name: st.name || '', phone: st.phone || '', address: st.address || '', shipping: raw.slice(0, 80), cart: c };
+      await setState(id, { step: 'final_confirm', pending });
+      let tot = 0;
+      c.forEach((it: any) => { tot += Number(it.price || 0) * Number(it.qty || 0); });
+      let pv = '⚖️ میزان\nحساب‌ها دقیق، معاملات امن، ذهن آسوده\n━━━━━━━━━━━━━━━━━━━━\n';
+      pv += '🧾 پیش‌نمایش فاکتور فروش\n━━━━━━━━━━━━━━━━━━━━\n';
+      pv += '👤 نام: ' + pending.name + '\n';
+      pv += '📞 تلفن: ' + pending.phone + '\n';
+      pv += '📍 آدرس: ' + pending.address + '\n';
+      pv += '🚚 باربری: ' + pending.shipping + '\n';
+      pv += '━━━━━━━━━━━━━━━━━━━━\n';
+      c.forEach((it: any, i: number) => {
+        const s = Number(it.price || 0) * Number(it.qty || 0);
+        pv += (i + 1) + ') ' + it.name + ' [' + it.code + ']\n';
+        pv += '   تعداد: ' + it.qty + ' | فی: ' + fmt(it.price) + ' | جمع: ' + fmt(s) + '\n';
+      });
+      pv += '━━━━━━━━━━━━━━━━━━━━\n';
+      pv += '💰 جمع اقلام: ' + fmt(tot) + ' افغانی\n';
+      pv += '💵 قابل پرداخت: ' + fmt(tot) + ' افغانی\n';
+      pv += '━━━━━━━━━━━━━━━━━━━━\n';
+      pv += 'برای تایید نهایی کلمه «تایید» بفرستید؛ یا «لغو» را بزنید.';
+      await botSend(t, id, pv, { rows: [row('تایید'), row(B_CANCEL), row(B_HOME)] });
+      return;
+    }
+    if (st.step === 'final_confirm') {
+      if (raw === 'تایید' || low === 'confirm') {
+        const pending = (st as any).pending || {};
+        const finalSt = { step: 'done', name: pending.name, phone: pending.phone, address: pending.address, shipping: pending.shipping };
+        await clearState(id);
+        await setCart(id, []);
+        await issueInv(t, id, finalSt, pending.cart || []);
+        return;
       }
+      await botSend(t, id, '⚠️ برای تایید، کلمه «تایید» را بفرستید یا «لغو» را بزنید.', { rows: [row('تایید'), row(B_CANCEL), row(B_HOME)] });
+      return;
+    }
     }
 
     // ۴) کد محصول

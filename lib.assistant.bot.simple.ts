@@ -268,138 +268,129 @@ async function getCustomerPreviousBalanceLocal(customerCode: string, currentInvo
 }
 
 async function issueInv(t: string, id: string, st: any, cart: any[]) {
-  if (!Array.isArray(cart) || !cart.length) { await botSend(t, id, '🛒 سبد خالی است.', { rows: [row(B_LIST), row(B_HOME)] }); return; }
+  if (!Array.isArray(cart) || !cart.length) {
+    await botSend(t, id, '🛒 سبد خالی است.', { rows: [row(B_LIST), row(B_HOME)] });
+    return;
+  }
 
-  let tot = 0; cart.forEach((it: any) => { tot += Number(it.price || 0) * Number(it.qty || 0); });
-  const items = cart.map((it: any) => ({ code: String(it.code), name: String(it.name), qty: Number(it.qty || 0), priceUnit: Number(it.price || 0), total: Number(it.price || 0) * Number(it.qty || 0) }));
-
-  const sig = String(st.phone || '') + '|' + items.map(x => x.code + ':' + x.qty).join(',') + '|' + tot;
-  try {
-    const raw = await AsyncStorage.getItem(K_LASTINV(id));
-    const prev = raw ? JSON.parse(raw) : null;
-    if (prev && prev.sig === sig && Date.now() - Number(prev.ts || 0) < 120000) {
-      await botSend(t, id, 'ℹ️ این سفارش چند لحظه پیش ثبت شده است.\n🔢 شماره: ' + String(prev.inv || '-'), { rows: [row(B_HOME)] });
-      return;
-    }
-  } catch {}
+  const items = cart.map((it: any) => ({
+    code: String(it.code),
+    name: String(it.name),
+    qty: Number(it.qty) || 0,
+    priceUnit: Number(it.price) || 0,
+    total: (Number(it.qty) || 0) * (Number(it.price) || 0),
+  }));
+  const tot = items.reduce((a, it) => a + it.total, 0);
 
   let cc = '';
-  let __prev = { sales: 0, payments: 0, balance: 0 };
   let __partyName = '';
+  let __prev = { sales: 0, payments: 0, balance: 0 };
+
   try {
-    try {
-      const { lookupCustomerByPhone } = await import('./lib.offline');
-      const found = await lookupCustomerByPhone(st.phone || '');
-      if (found && (found.customer_code || found.code)) {
-        cc = String(found.customer_code || found.code || '');
-        __partyName = String(found.customer_name || found.name || '');
-      }
-      if (!cc) {
-        const f2 = await findCustomerByPhoneOffline(st.phone || '');
-        if (f2) cc = String(f2.customer_code || f2.code || '');
-      }
-      if (!cc) cc = await generateCustomerCode();
-      __prev = await getCustomerPreviousBalanceLocal(cc, '');
-      if (!__partyName) {
-        const gs = await (await import('./lib.offline')).getSalesGrouped();
-        const first = (gs || []).find((g: any) => String(g.customerCode || g.customer_code || '') === cc && (g.name || g.customer_name));
-        if (first) __partyName = String(first.name || first.customer_name || '');
-      }
-    } catch {
-      if (!cc) cc = await generateCustomerCode();
+    const { lookupCustomerByPhone } = await import('./lib.offline');
+    const found = await lookupCustomerByPhone(st.phone || '');
+    if (found && (found.customer_code || found.code)) {
+      cc = String(found.customer_code || found.code || '');
+      __partyName = String(found.customer_name || found.name || '');
     }
-  } catch { cc = 'M' + Date.now(); }
+    if (!cc) {
+      const f2 = await findCustomerByPhoneOffline(st.phone || '');
+      if (f2) cc = String(f2.customer_code || f2.code || '');
+    }
+    if (!cc) cc = await generateCustomerCode();
+    __prev = await getCustomerPreviousBalanceLocal(cc, '');
+  } catch {
+    cc = cc || ('M' + Date.now());
+  }
+
   let inv = '';
   try { inv = 'BOT-' + (await generateInvoiceNumber()); } catch { inv = 'BOT-' + Date.now(); }
 
   try {
     await issueAssistantInvoice({
-      id: 'inv_' + Date.now(), invoice_number: inv,
-      customer_name: String(st.name || ''), customer_phone: String(st.phone || ''),
-      customer_address: String(st.address || ''), customer_shipping: String(st.shipping || ''),
-      customer_code: cc, items, total_amount: tot, status: 'issued',
-      created_at: new Date().toISOString(), source: 'rubika',
-          invoice_discount: 0,
-      payment_amount: 0,
-      invoice_date: new Date().toISOString(),
-      pay_date: '',
-      note: '',
-      receiver_name: '',
-      receiver_code: '',
-      receiver_bank: '',
-      receiver_account: '',
-});
+      id: 'inv_' + Date.now(),
+      invoice_number: inv,
+      customer_name: String(st.name || ''),
+      customer_phone: String(st.phone || ''),
+      customer_address: String(st.address || ''),
+      customer_shipping: String(st.shipping || ''),
+      customer_code: cc,
+      items,
+      total_amount: tot,
+      status: 'issued',
+      created_at: new Date().toISOString(),
+      source: 'rubika',
+    });
   } catch (e: any) { console.log('[INV_ERR]', e && e.message); }
 
-  try { await AsyncStorage.setItem(K_LASTINV(id), JSON.stringify({ sig, ts: Date.now(), inv, cc })); } catch {}
-
-    const __invNow = new Date();
-  const __invPad = (n: number) => String(n).padStart(2, '0');
-  const __invDate = __invNow.getFullYear() + '/' + __invPad(__invNow.getMonth() + 1) + '/' + __invPad(__invNow.getDate()) + ' ' + __invPad(__invNow.getHours()) + ':' + __invPad(__invNow.getMinutes());
   const __sep = '━━━━━━━━━━━━━━━━━━━━';
-  const __invNowB = new Date();
-  const __invPadB = (n: number) => String(n).padStart(2, '0');
-  const __invDateB = __invNowB.getFullYear() + '/' + __invPadB(__invNowB.getMonth() + 1) + '/' + __invPadB(__invNowB.getDate()) + ' ' + __invPadB(__invNowB.getHours()) + ':' + __invPadB(__invNowB.getMinutes());
-  const __sepB = '━━━━━━━━━━━━━━━━━━━━';
-  let tx = '📄 فاکتور رسمی فروش میزان\n' + __sepB + '\n';
+  const __now = new Date();
+  const __pad = (n: number) => String(n).padStart(2, '0');
+  const __date = __now.getFullYear() + '/' + __pad(__now.getMonth() + 1) + '/' + __pad(__now.getDate()) + ' ' + __pad(__now.getHours()) + ':' + __pad(__now.getMinutes());
+
+  let tx = '📄 فاکتور رسمی فروش میزان\n' + __sep + '\n';
   tx += '🔢 شماره: ' + inv + '\n';
-  tx += '📅 تاریخ: ' + __invDateB + '\n';
+  tx += '📅 تاریخ: ' + __date + '\n';
   tx += '👤 مشتری: ' + (st.name || __partyName || '-') + '\n';
   tx += '📞 تلفن: ' + (st.phone || '-') + '\n';
   if (st.address) tx += '📍 آدرس: ' + st.address + '\n';
   if (st.shipping) tx += '🚚 باربری: ' + st.shipping + '\n';
   tx += '🆔 کد مشتری: ' + cc + '\n';
-  tx += __sepB + '\n🧾 اقلام:\n';
-  items.forEach((it, i) => { tx += (i + 1) + '. ' + it.name + ' (کد ' + it.code + ')\n   ' + it.qty + ' × ' + fmt(it.priceUnit) + ' = ' + fmt(it.total) + ' افغانی\n'; });
-  tx += __sepB + '\n';
+  tx += __sep + '\n🧾 اقلام:\n';
+  items.forEach((it, i) => {
+    tx += (i + 1) + '. ' + it.name + ' (کد ' + it.code + ')\n   ' + it.qty + ' × ' + fmt(it.priceUnit) + ' = ' + fmt(it.total) + ' افغانی\n';
+  });
+  tx += __sep + '\n';
   tx += '💰 جمع این فاکتور: ' + fmt(tot) + ' افغانی\n';
   tx += '📊 فروش قبلی: ' + fmt(__prev.sales) + ' افغانی\n';
   tx += '💳 پرداخت قبلی: ' + fmt(__prev.payments) + ' افغانی\n';
   tx += '📉 بدهی قبلی: ' + fmt(__prev.balance) + ' افغانی\n';
   tx += '💵 جمع قابل پرداخت: ' + fmt(__prev.balance + tot) + ' افغانی\n';
-  tx += __sepB + '\n💡 برای ثبت واریز، دکمه «💰 واریزی» را بزنید.';
+  tx += __sep + '\n💡 برای ثبت واریز، دکمه «💰 واریزی» را بزنید.';
+
   await botSend(t, id, tx, { rows: [row(B_PAYMENT), row(B_HOME)] });
+
+  // ارسال تصویر A5 با همان داده
   try {
-    const __sendA5Image = async (dest: string) => {
+    const prods = await getProducts().catch(() => []);
+    const imageItems = items.map((it) => {
+      const p = (prods || []).find((x: any) => String(x.code) === String(it.code));
+      const packSize = Number(p?.pack_size || p?.items_per_pack) || 1;
+      return {
+        modelCode: it.code,
+        modelName: it.name,
+        shelf: p?.shelf || '',
+        quantity: it.qty,
+        priceUnit: it.priceUnit,
+        total: it.total,
+        base_unit: p?.base_unit || 'جفت',
+        pack_unit: p?.pack_unit || 'کارتن',
+        pack_size: packSize,
+      };
+    });
+    const imageData = {
+      customer: { name: st.name || '', phone: st.phone || '', code: cc, address: st.address || '', shipping: st.shipping || '' },
+      current: { invoiceNumber: inv, items: imageItems, sales: tot, payments: 0, balance: tot },
+      previous: __prev.balance ? { balance: __prev.balance } : null,
+      totals: { sales: tot, payments: 0, balance: tot + __prev.balance },
+      timeString: __date,
+    };
+    const { requestInvoiceImage } = await import('./lib.invoice.capture');
+    const rub = await import('./lib.assistant.rubika');
+    const sendA5 = async (dest: string) => {
       try {
-        const { requestInvoiceImage } = await import('./lib.invoice.capture');
-        const rub = await import('./lib.assistant.rubika');
-        const items2 = items.map((it: any) => ({
-          modelCode: it.code, modelName: it.name, shelf: it.shelf || '',
-          quantity: it.qty, priceUnit: it.priceUnit, total: it.total,
-        }));
-        const data = {
-          customer: { name: st.name || '', phone: st.phone || '', code: cc, address: st.address || '', shipping: st.shipping || '' },
-          current: { invoiceNumber: inv, items: items2, sales: tot, payments: 0, balance: tot },
-          previous: (__prev.balance ? { balance: __prev.balance } : null),
-          totals: { sales: tot, payments: 0, balance: tot + (__prev.balance || 0) },
-          timeString: new Date().toLocaleString('fa-IR'),
-        };
-        const uri = await requestInvoiceImage(data);
-        if (!uri) { console.log('[A5_IMG_EMPTY]'); return; }
-        const res = await rub.rubikaSendPhoto(t, dest, uri, '🧾 فاکتور ' + inv);
-        if (!res.ok) console.log('[A5_IMG_FAIL]', res.error);
+        const uri = await requestInvoiceImage(imageData);
+        if (!uri) return;
+        await rub.rubikaSendPhoto(t, dest, uri, '🧾 فاکتور ' + inv);
       } catch (e: any) { console.log('[A5_IMG_ERR]', e && e.message); }
     };
-    await __sendA5Image(id);
+    await sendA5(id);
     try {
-      const cfg2 = await getBotConfig();
-      const adm2 = String((cfg2 && cfg2.rubika_admin_chat_id) || '').trim();
-      if (adm2 && adm2 !== id) await __sendA5Image(adm2);
+      const cfg = await getBotConfig();
+      const adm = String((cfg && cfg.rubika_admin_chat_id) || '').trim();
+      if (adm && adm !== id) await sendA5(adm);
     } catch {}
   } catch (e: any) { console.log('[A5_WRAP_ERR]', e && e.message); }
-
-
-  try {
-    const cfg = await getBotConfig();
-    const adm = String((cfg && cfg.rubika_admin_chat_id) || '').trim();
-    if (adm && adm !== id) {
-      let at = '📬 فاکتور جدید\n\n🔢 ' + inv + '\n👤 ' + (st.name || '-') + '\n📞 ' + (st.phone || '-') + '\n📍 ' + (st.address || '-') + '\n🚚 ' + (st.shipping || '-') + '\n🆔 ' + cc + '\n\n';
-      items.forEach((it) => { at += '• ' + it.name + ' (' + it.code + ') × ' + it.qty + ' = ' + fmt(it.total) + '\n'; });
-      at += '\n💰 ' + fmt(tot);
-      await botSend(t, adm, at);
-    }
-  } catch {}
 }
 
 /* ---------------- فرم واریزی ---------------- */
@@ -710,8 +701,19 @@ async function _mzOrderHook(t: string, id: string, raw: string, low: string, st:
         const bs = Number(x.baseQty) || 0;
         const lt = Number(x.lineTotal) || 0;
         const up = Number(x.unitPrice) || 0;
-        if (pk > 0 && lt > 0) return { code: x.code, name: x.name, qty: pk, price: Math.round(lt / pk) };
-        return { code: x.code, name: x.name, qty: bs || 1, price: up };
+        let qty = 0;
+        let price = up;
+        if (up > 0 && lt > 0) {
+          qty = Math.round(lt / up);
+          price = up;
+        } else if (pk > 0 && lt > 0) {
+          qty = pk;
+          price = Math.round(lt / pk);
+        } else {
+          qty = bs || pk || 1;
+          price = up;
+        }
+        return { code: x.code, name: x.name, qty, price };
       });
       await clearState(id);
       await setCart(id, []);

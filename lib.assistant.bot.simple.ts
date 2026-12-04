@@ -661,7 +661,8 @@ function _mzPreview(draft: any): string {
     if (it.packQty > 0) qp.push(it.packQty + ' ' + it.packLabel);
     if (it.baseQty > 0) qp.push(it.baseQty + ' ' + it.baseLabel);
     out.push((i + 1) + ') ' + it.name + ' [' + it.code + ']' + (it.found ? '' : ' (بررسی شود)'));
-    out.push('   تعداد: ' + (qp.join(' + ') || '0') + ' | فی: ' + fmt(it.unitPrice) + ' | جمع: ' + fmt(it.lineTotal));
+    const __perQty = it.packQty > 0 ? Math.round(it.lineTotal / it.packQty) : it.unitPrice;
+    out.push('   ' + (qp.join(' + ') || '0') + ' × ' + fmt(__perQty) + ' = ' + fmt(it.lineTotal));
     out.push(sep);
   });
   out.push(
@@ -704,7 +705,14 @@ async function _mzOrderHook(t: string, id: string, raw: string, low: string, st:
     if (raw === 'تایید' || raw === 'تأیید' || low === 'confirm') {
       const d = st.draft || { info: {}, items: [] };
       const finalSt = { name: d.info.name || '', phone: d.info.phone || '', address: d.info.address || '', shipping: d.info.shipping || '' };
-      const cart = (d.items || []).map((x: any) => ({ code: x.code, name: x.name, qty: (Number(x.packQty) || 0) + (Number(x.baseQty) || 0), price: Number(x.unitPrice) || 0 }));
+      const cart = (d.items || []).map((x: any) => {
+        const pk = Number(x.packQty) || 0;
+        const bs = Number(x.baseQty) || 0;
+        const lt = Number(x.lineTotal) || 0;
+        const up = Number(x.unitPrice) || 0;
+        if (pk > 0 && lt > 0) return { code: x.code, name: x.name, qty: pk, price: Math.round(lt / pk) };
+        return { code: x.code, name: x.name, qty: bs || 1, price: up };
+      });
       await clearState(id);
       await setCart(id, []);
       await issueInv(t, id, finalSt, cart);

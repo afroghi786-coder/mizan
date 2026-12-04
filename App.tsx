@@ -1287,7 +1287,10 @@ export default function App() {
 
               <LicenseNotification showToast={showToast} />
 
-              <MainApp showToast={showToast} onCycleTheme={cycleTheme} langTick={langTick} />
+              <>
+        <MainApp showToast={showToast} onCycleTheme={cycleTheme} langTick={langTick} />
+        <InvoiceCaptureHost />
+      </>
 
             </LicenseGate>}
 
@@ -1350,7 +1353,7 @@ function InvoiceCaptureHost() {
   };
   if (!job) return null;
   return (
-    <View style={{ position: 'absolute', left: -9999, top: 0, width: 800, opacity: 0.01 }} pointerEvents="none">
+    <View style={{ position: 'absolute', left: 0, top: 0, width: 800, opacity: 0, zIndex: -1, pointerEvents: 'none' }} pointerEvents="none">
       <InvoiceView
         invoice={job.data}
         prods={[]}
@@ -4781,7 +4784,7 @@ function PrintScreen({ showToast }: any) {
     let cancelled = false;
     (async () => {
       try {
-        await new Promise(r => setTimeout(r, 400));
+        await new Promise(r => setTimeout(r, 1200));
         if (cancelled) return;
         const uri = await captureRef(ref, Platform.OS === 'web'
           ? { format: 'png', quality: 1 }

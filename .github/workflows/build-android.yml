@@ -50,8 +50,35 @@ jobs:
           echo "mizan-fa-model-v1" > model-fa-fa/uuid
           ls -la model-fa-fa/
 
+      # --- مرحله تصمیم‌گیری: ادمین یا میزان؟ ---
+      - name: Set entry point
+        run: |
+          if [[ "${{ github.event.head_commit.message }}" == *"[admin]"* ]]; then
+            echo "BUILD_ADMIN=1" >> $GITHUB_ENV
+            echo "APP_ENTRY=index.admin.ts" >> $GITHUB_ENV
+            echo "APP_NAME=میزان ادمین" >> $GITHUB_ENV
+            echo "APP_PACKAGE=com.mezan786.mizanadmin" >> $GITHUB_ENV
+            echo "App Name: میزان ادمین"
+          else
+            echo "BUILD_ADMIN=0" >> $GITHUB_ENV
+            echo "APP_ENTRY=index.js" >> $GITHUB_ENV
+            echo "APP_NAME=میزان" >> $GITHUB_ENV
+            echo "APP_PACKAGE=com.mezan786.mizan" >> $GITHUB_ENV
+            echo "App Name: میزان"
+          fi
+
       - name: Expo Prebuild
-        run: npx expo prebuild --platform android --no-install
+        run: |
+          # تغییر موقت ورودی app.json برای بیلد
+          node -e "
+            const fs = require('fs');
+            const app = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+            app.expo.name = process.env.APP_NAME;
+            app.expo.android.package = process.env.APP_PACKAGE;
+            app.expo.main = process.env.APP_ENTRY;
+            fs.writeFileSync('app.json', JSON.stringify(app, null, 2));
+          "
+          npx expo prebuild --platform android --no-install
 
       - name: Copy models to Android assets
         run: |

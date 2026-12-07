@@ -37,6 +37,7 @@ import { cl, loadCustomLabels, setCustomLabel, resetCustomLabel, subscribe as su
 import { loadPreset, getPreset, setPreset, term, PRESETS } from './presets';
 
 import LicenseGate from './LicenseGate';
+import OfflineLoginButton from './OfflineLoginButton';
 
 import LicenseNotification from './LicenseNotification';
 
@@ -11615,6 +11616,16 @@ function LoginScreen({ showToast }: any) {
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnTxt}>{t('ورود / ثبت‌نام')}</Text>}
 
         </TouchableOpacity>
+
+        {/* OFFLINE_LOGIN_BTN_INSERTED */}
+        <OfflineLoginButton
+          showToast={showToast}
+          onActivated={() => {
+            if (typeof window !== 'undefined') {
+              window.location.reload();
+            }
+          }}
+        />
 
         <EL textKey="اگر حساب ندارید، خودکار ساخته می‌شود" style={s.loginNote} />
 

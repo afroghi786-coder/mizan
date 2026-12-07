@@ -1353,7 +1353,7 @@ function InvoiceCaptureHost() {
   };
   if (!job) return null;
   return (
-    <View style={{ position: 'absolute', left: 0, top: 0, width: 800, opacity: 0, zIndex: -1, pointerEvents: 'none' }} pointerEvents="none">
+    <View style={{ position: 'absolute', left: -3000, top: 0, width: 900, opacity: 1, zIndex: 1, pointerEvents: 'none' }} pointerEvents="none">
       <InvoiceView
         invoice={job.data}
         prods={[]}
@@ -2966,7 +2966,7 @@ function SalesScreen({ showToast }: any) {
         receiverAccount 
       });
 
-      await new Promise(r => setTimeout(r, 100));
+      await new Promise(r => setTimeout(r, 3000));
 
       const rows = await getInvoiceDetail(inv, 'sales');
       if (rows.length > 0) {
@@ -4784,7 +4784,7 @@ function PrintScreen({ showToast }: any) {
     let cancelled = false;
     (async () => {
       try {
-        await new Promise(r => setTimeout(r, 1200));
+        await new Promise(r => setTimeout(r, 2500));
         if (cancelled) return;
         const uri = await captureRef(ref, Platform.OS === 'web'
           ? { format: 'png', quality: 1 }

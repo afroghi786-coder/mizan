@@ -1,5 +1,5 @@
 // lib.offline.ts — لایه‌ی Offline-First روی lib.ts
-import AsyncStorage from './lib.storage';
+import AsyncStorage, { getDb as storageGetDb } from './lib.storage';
 import * as lib from './lib';
 
 
@@ -155,15 +155,14 @@ async function _runInventoryMigration() {
     if (isMigrated === 'true') return; // اگر قبلاً مهاجرت شده، کاری نکن
 
     console.log('[Migration] شروع مهاجرت داده‌های انبار به SQLite...');
-    const storageModule = require('./lib.storage').default || require('./lib.storage');
-    const db = await storageModule.getDb();
+    const db = await storageGetDb();
     if (!db) { console.log('[Migration] دیتابیس SQLite در دسترس نیست.'); return; }
 
     // ۱. مهاجرت فروش‌ها
     const salesRaw = await AsyncStorage.getItem('@mizan_local_sales');
     const salesArr = salesRaw ? JSON.parse(salesRaw) : [];
     for (const s of salesArr) {
-      if (!s.invoice_number || !s.model_code) continue;
+      if (!s.invoice_number) continue;
       await db.runAsync(
         'INSERT OR IGNORE INTO sales_db (invoice_number, model_code, quantity, price_unit, date, customer_name, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [s.invoice_number, s.model_code, Number(s.quantity)||0, Number(s.price_unit)||0, s.date_factor||s.date_reg||'', s.customer_name||'', JSON.stringify(s)]
@@ -175,7 +174,7 @@ async function _runInventoryMigration() {
     const purchasesRaw = await AsyncStorage.getItem('@mizan_local_purchases');
     const purchasesArr = purchasesRaw ? JSON.parse(purchasesRaw) : [];
     for (const p of purchasesArr) {
-      if (!p.invoice_number || !p.model_code) continue;
+      if (!p.invoice_number) continue;
       await db.runAsync(
         'INSERT OR IGNORE INTO purchases_db (invoice_number, model_code, quantity, price_unit, date, supplier_name, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [p.invoice_number, p.model_code, Number(p.quantity)||0, Number(p.price_unit)||0, p.date_factor||p.date_reg||'', p.supplier_name||'', JSON.stringify(p)]
@@ -272,7 +271,7 @@ export function subscribeMode(fn: (m: 'online' | 'offline') => void) {
   return () => { listeners = listeners.filter(f => f !== fn); };
 }
 
-async function getLocal<T>(k: string): Promise<T | null> {
+export async function getLocal<T>(k: string): Promise<T | null> {
   const raw = await AsyncStorage.getItem(LOCAL + k);
   return raw ? JSON.parse(raw) : null;
 }
@@ -3186,8 +3185,7 @@ export async function getInventoryByModel(code: string) {
 
     const c = String(code).trim();
   try {
-    const storageModule = require('./lib.storage').default || require('./lib.storage');
-    const db = await storageModule.getDb();
+    const db = await storageGetDb();
     if (db) {
       const p = await db.getAllAsync('SELECT data_json FROM purchases_db WHERE model_code = ?', [c]);
       const s = await db.getAllAsync('SELECT data_json FROM sales_db WHERE model_code = ?', [c]);
@@ -3201,7 +3199,7 @@ export async function getInventoryByModel(code: string) {
           sales: s.map((r: any) => JSON.parse(r.data_json)),
           adjustments: a.map((r: any) => JSON.parse(r.data_json)),
           salesReturns: allSR.flatMap((x: any) => 
-            (x.items || []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
+            (Array.isArray(x.items) ? x.items : []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
               ...x,
               model_code: it.modelCode || it.model_code,
               model_name: it.modelName || it.model_name,
@@ -3210,7 +3208,7 @@ export async function getInventoryByModel(code: string) {
             }))
           ),
           purchaseReturns: allPR.flatMap((x: any) => 
-            (x.items || []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
+            (Array.isArray(x.items) ? x.items : []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
               ...x,
               model_code: it.modelCode || it.model_code,
               model_name: it.modelName || it.model_name,
@@ -3257,7 +3255,7 @@ export async function getInventoryByModel(code: string) {
     sales: filterByCode(allSales),
     adjustments: filterByCode(allAdj),
     salesReturns: allSR.flatMap((x: any) => 
-            (x.items || []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
+            (Array.isArray(x.items) ? x.items : []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
               ...x,
               model_code: it.modelCode || it.model_code,
               model_name: it.modelName || it.model_name,
@@ -3266,7 +3264,7 @@ export async function getInventoryByModel(code: string) {
             }))
           ),
           purchaseReturns: allPR.flatMap((x: any) => 
-            (x.items || []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
+            (Array.isArray(x.items) ? x.items : []).filter((it: any) => String(it.modelCode || it.model_code || '').trim() === c).map((it: any) => ({
               ...x,
               model_code: it.modelCode || it.model_code,
               model_name: it.modelName || it.model_name,
@@ -3698,10 +3696,14 @@ export async function getLedgerData(): Promise<any[]> {
 
   const accounts: Record<string, any> = {};
   const getOrCreate = function(name: string, code: string, phone: string) {
-    const key = makeKey(name, code, phone);
-    if (!key) return null;
+    let key = makeKey(name, code, phone);
+    if (!key) {
+      const fallback = name || code || phone || 'نقدی';
+      key = 'N:' + String(fallback).trim() || 'N:نقدی';
+    }
     if (!accounts[key]) accounts[key] = { key: key, names: {}, codes: {}, phones: {}, transactions: [] };
-    if (name) accounts[key].names[name] = true;
+    const finalName = name || (key.startsWith('N:') ? key.slice(2) : '');
+    if (finalName) accounts[key].names[finalName] = true;
     if (code) accounts[key].codes[code] = true;
     if (phone) accounts[key].phones[phone] = true;
     return accounts[key];
@@ -3753,7 +3755,7 @@ export async function getLedgerData(): Promise<any[]> {
       acc.transactions.push({ ...common, type: 'sale', qty, priceUnit: price, discountAmount: Number(s._row_discount_amount || 0) + Number(s._invoice_discount_share || 0), lineTotal: total, debit: total, credit: 0, discount: Number(s.discount) || 0, discount_amount: (Number(s._row_discount_amount) || 0) + (Number(s._invoice_discount_share) || 0), invoice_discount: Number(s.invoice_discount) || 0 });
     }
     if (payment > 0) {
-      acc.transactions.push({ ...common, type: 'payment_received', qty: 0, priceUnit: 0, lineTotal: payment, debit: 0, credit: payment, description: 'دریافت وجه' });
+      acc.transactions.push({ ...common, type: 'payment_received', qty: 0, priceUnit: 0, lineTotal: payment, debit: 0, credit: payment, description: (s.description || s.note || '').trim() || 'دریافت از مشتری' });
 
       const hCode = String(s.account_holder_code || '').trim();
       const hName = String(s.account_holder || '').trim();

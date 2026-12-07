@@ -1,0 +1,46 @@
+══════ ۱) نسخه _mzForm ══════
+۱۵ ردیف: false
+۸ ردیف: true
+async: true
+await در فراخوانی: true
+
+══════ ۲) گیتِ هش کیبورد ══════
+__hash موجود: true
+_lastKpHash موجود: true
+_pendingKpHash موجود: true
+
+══════ ۳) فرم واریزی ══════
+getLastInvInfo: true
+async showPaymentForm: true
+فرم خودکار (شماره فاکتور): true
+
+══════ ۴) چند تعریف تکراری؟ ══════
+_mzForm: 1 تعریف
+showPaymentForm: 1 تعریف
+_mzOrderHook: 1 تعریف
+handle: 1 تعریف
+botSend: 1 تعریف
+
+══════ ۵) handle چند بار صدا زده می‌شود؟ ══════
+1163: await handle(token, chatId, txt, msgId);
+
+══════ ۶) _mzOrderHook در handle ══════
+838: async function _mzOrderHook(t: string, id: string, raw: string, low: string, st: any): Promise<boolean> {
+953: if (await _mzOrderHook(t, id, raw, low, st)) return;
+
+══════ ۷) دکمه‌های شیشه‌ای قدیمی (type غیر از Simple) ══════
+تعداد: 0
+
+══════ ۸) حالت‌های state قدیمی ══════
+ask_qty: 1 ارجاع
+list: 1 ارجاع
+mz_form: 2 ارجاع
+mz_preview: 2 ارجاع
+payment_form: 1 ارجاع
+final_confirm: 1 ارجاع
+ask_name: 1 ارجاع
+ask_phone: 1 ارجاع
+ask_address: 1 ارجاع
+ask_shipping: 1 ارجاع
+
+✅ تمام. هیچ کدی تغییر نکرد.

@@ -17,6 +17,16 @@ const K_KEYS = '@mizan_bot_keypad_map';
 const K_CART = (id: string) => '@mizan_bot_cart_' + id;
 const K_STATE = (id: string) => '@mizan_bot_state_' + id;
 const K_LASTINV = (id: string) => '@mizan_bot_lastinv_' + id;
+const K_PROFILE = (id: string) => '@mizan_bot_profile_' + id;
+async function getProfile(id: string): Promise<any> {
+  try { const r = await AsyncStorage.getItem(K_PROFILE(id)); return r ? JSON.parse(r) : {}; } catch { return {}; }
+}
+async function saveProfile(id: string, info: any): Promise<void> {
+  try { await AsyncStorage.setItem(K_PROFILE(id), JSON.stringify(info || {})); } catch {}
+}
+async function saveLastInvInfo(id: string, info: any): Promise<void> {
+  try { await AsyncStorage.setItem(K_LASTINV(id), JSON.stringify(info || {})); } catch {}
+}
 const K_PAYMENTS = '@mizan_bot_payments';
 
 function fmt(n: number): string { return Number(n || 0).toLocaleString('en-US'); }
@@ -118,7 +128,7 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
               const id = kpId(label);
               rememberKey(id, label);
               // ✅ اصلاح: text به جای button_text، بدون type
-              return { id, type: 'Simple', button_text: label };
+              return { id: 'b' + Math.random().toString(36).slice(2, 8), type: 'Simple', button_text: label };
             })
             .filter(Boolean);
           return btns.length ? { buttons: btns } : null;
@@ -250,20 +260,121 @@ async function addAndNext(t: string, id: string, code: string, name: string, pri
 /* ---------------- صدور فاکتور ---------------- */
 async function getCustomerPreviousBalanceLocal(customerCode: string, currentInvoiceNumber: string) {
   try {
-    const { getSalesGrouped } = await import('./lib.offline');
-    const grouped = await getSalesGrouped();
-    let sales = 0, payments = 0;
-    for (const g of (grouped || [])) {
-      const code = String(g.customerCode || g.customer_code || '').trim();
-      const inv = String(g.invoice || g.invoice_number || '').trim();
-      if (code !== String(customerCode || '').trim()) continue;
-      if (currentInvoiceNumber && inv === String(currentInvoiceNumber).trim()) continue;
-      sales += Number(g.total || g.total_amount || 0) || 0;
-      payments += Number(g.paid || g.payment || 0) || 0;
+    const { getLocal } = await import('./lib.offline');
+    const code = String(customerCode || '').trim();
+    if (!code) return { sales: 0, payments: 0, balance: 0, invoiceCount: 0 };
+
+    // منبع ۱: all_sales_full (همان که فاکتور فروش جدید استفاده می‌کند)
+    let allSales: any[] = [];
+    try { allSales = (await getLocal<any[]>('all_sales_full')) || []; } catch {}
+    if (!allSales.length) {
+      try { allSales = (await getLocal<any[]>('all_sales_for_lookup')) || []; } catch {}
     }
-    return { sales, payments, balance: sales - payments };
-  } catch {
-    return { sales: 0, payments: 0, balance: 0 };
+
+    // منبع ۲: sales_grouped
+    let grouped: any[] = [];
+    try { grouped = (await getLocal<any[]>('sales_grouped')) || []; } catch {}
+
+    // منبع ۳: صف
+    let queue: any[] = [];
+    try {
+      const { getQueue } = await import('./lib.offline');
+      queue = (await getQueue()) || [];
+    } catch {}
+
+    const byInvoice: Record<string, { sales: number; payments: number }> = {};
+
+    for (const r of allSales) {
+      const c = String(r.customer_code || r.customerCode || '').trim();
+      if (c !== code) continue;
+      const inv = String(r.invoice_number || r.invoice || '').trim();
+      if (!inv) continue;
+      if (currentInvoiceNumber && inv === String(currentInvoiceNumber).trim()) continue;
+      const qty = Number(r.quantity) || 0;
+      const price = Number(r.price_unit ?? r.priceUnit) || 0;
+      const lineTotal = Number(r.total) || (qty * price);
+      if (!byInvoice[inv]) byInvoice[inv] = { sales: 0, payments: 0 };
+      byInvoice[inv].sales += lineTotal;
+      byInvoice[inv].payments += Number(r.payment) || 0;
+    }
+
+    if (!Object.keys(byInvoice).length) {
+      for (const g of grouped) {
+        const c = String(g.customerCode || g.customer_code || g.code || '').trim();
+        if (c !== code) continue;
+        const inv = String(g.invoice || g.invoice_number || '').trim();
+        if (!inv) continue;
+        if (currentInvoiceNumber && inv === String(currentInvoiceNumber).trim()) continue;
+        byInvoice[inv] = { sales: Number(g.total || 0) || 0, payments: Number(g.paid || 0) || 0 };
+      }
+    }
+
+    for (const q of queue) {
+      if (q.op !== 'createSale' || !q.payload) continue;
+      const c = String(q.payload.customerCode || q.payload.customer_code || '').trim();
+      if (c !== code) continue;
+      const inv = String(q.payload.invoiceNumber || q.payload.invoice_number || '').trim();
+      if (!inv) continue;
+      if (currentInvoiceNumber && inv === String(currentInvoiceNumber).trim()) continue;
+      if (!byInvoice[inv]) byInvoice[inv] = { sales: 0, payments: 0 };
+      let s = 0;
+      const items = q.payload.items || q.payload.rows || [];
+      for (const it of items) {
+        s += (Number(it.quantity) || 0) * (Number(it.priceUnit ?? it.price_unit) || 0);
+      }
+      byInvoice[inv].sales = Math.max(byInvoice[inv].sales, s);
+      byInvoice[inv].payments = Math.max(byInvoice[inv].payments, Number(q.payload.paymentAmount) || 0);
+    }
+
+    let sales = 0, payments = 0, invoiceCount = 0;
+    for (const inv of Object.keys(byInvoice)) {
+      sales += byInvoice[inv].sales;
+      payments += byInvoice[inv].payments;
+      invoiceCount++;
+    }
+    return { sales, payments, balance: sales - payments, invoiceCount };
+  } catch (e: any) {
+    console.log('[SUMMARY_ERR]', e && e.message);
+    return { sales: 0, payments: 0, balance: 0, invoiceCount: 0 };
+  }
+}
+
+async function sendInvoiceImageA5(token: string, chatId: string, st: any, cc: string, inv: string, items: any[], tot: number, prev: any) {
+  try {
+    console.log('[A5_SEND_START]', inv, 'to', chatId);
+    const { requestInvoiceImage } = await import('./lib.invoice.capture');
+    const rub = await import('./lib.assistant.rubika');
+    const { getProducts } = await import('./lib.offline');
+    const prods = await getProducts().catch(() => []);
+    const imageItems = items.map((it: any) => {
+      const p = (prods || []).find((x: any) => String(x.code) === String(it.code));
+      const packSize = Number(p?.pack_size || p?.items_per_pack) || 1;
+      return {
+        modelCode: it.code,
+        modelName: it.name,
+        shelf: p?.shelf || '',
+        quantity: it.qty,
+        priceUnit: it.priceUnit,
+        total: it.total,
+        base_unit: p?.base_unit || 'جفت',
+        pack_unit: p?.pack_unit || 'کارتن',
+        pack_size: packSize,
+      };
+    });
+    const imageData = {
+      customer: { name: st.name || '', phone: st.phone || '', code: cc, address: st.address || '', shipping: st.shipping || '' },
+      current: { invoiceNumber: inv, items: imageItems, sales: tot, payments: 0, balance: tot },
+      previous: prev.balance ? { balance: prev.balance } : null,
+      totals: { sales: tot, payments: 0, balance: tot + (prev.balance || 0) },
+      timeString: new Date().toLocaleString('fa-IR'),
+    };
+    const uri = await Promise.race([requestInvoiceImage(imageData), new Promise<string>((resolve) => setTimeout(() => { console.log("[A5_RACE_TIMEOUT]"); resolve(""); }, 20000))]);
+    console.log('[A5_CAPTURE_RESULT]', uri ? 'ok' : 'empty');
+    if (!uri) return;
+    const res = await rub.rubikaSendPhoto(token, chatId, uri, '🧾 فاکتور ' + inv);
+    console.log('[A5_SEND_RESULT]', res.ok, res.error || '');
+  } catch (e: any) {
+    console.log('[A5_SEND_ERR]', e && e.message);
   }
 }
 
@@ -322,6 +433,7 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
       source: 'rubika',
     });
   } catch (e: any) { console.log('[INV_ERR]', e && e.message); }
+  try { await saveLastInvInfo(id, { invoice_number: inv, customer_code: cc, customer_name: st.name || '', phone: st.phone || '' }); } catch {}
 
   const __sep = '━━━━━━━━━━━━━━━━━━━━';
   const __now = new Date();
@@ -342,13 +454,90 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
   });
   tx += __sep + '\n';
   tx += '💰 جمع این فاکتور: ' + fmt(tot) + ' افغانی\n';
-  tx += '📊 فروش قبلی: ' + fmt(__prev.sales) + ' افغانی\n';
+  tx += '📊 فروش قبلی: ' + fmt(__prev.sales) + ' افغانی (' + (__prev.invoiceCount || 0) + ' فاکتور)\n';
   tx += '💳 پرداخت قبلی: ' + fmt(__prev.payments) + ' افغانی\n';
   tx += '📉 بدهی قبلی: ' + fmt(__prev.balance) + ' افغانی\n';
   tx += '💵 جمع قابل پرداخت: ' + fmt(__prev.balance + tot) + ' افغانی\n';
   tx += __sep + '\n💡 برای ثبت واریز، دکمه «💰 واریزی» را بزنید.';
 
   await botSend(t, id, tx, { rows: [row(B_PAYMENT), row(B_HOME)] });
+
+  console.log('[A5_QUEUE] start for invoice:', inv);
+  try {
+    const { requestInvoiceImage } = await import('./lib.invoice.capture');
+    const rub = await import('./lib.assistant.rubika');
+    const prods2 = await getProducts().catch(() => []);
+    const imgItems = items.map((it: any) => {
+      const p = (prods2 || []).find((x: any) => String(x.code) === String(it.code));
+      const packSize = Number(p?.pack_size || p?.items_per_pack) || 1;
+      return { modelCode: it.code, modelName: it.name, shelf: p?.shelf || '', quantity: it.qty, priceUnit: it.priceUnit, total: it.total, base_unit: p?.base_unit || 'جفت', pack_unit: p?.pack_unit || 'کارتن', pack_size: packSize };
+    });
+    const imgData = {
+      customer: { name: st.name || '', phone: st.phone || '', code: cc, address: st.address || '', shipping: st.shipping || '' },
+      current: { invoiceNumber: inv, items: imgItems, sales: tot, payments: 0, balance: tot },
+      previous: __prev && __prev.balance ? { balance: __prev.balance } : null,
+      totals: { sales: tot, payments: 0, balance: tot + ((__prev && __prev.balance) || 0) },
+      timeString: new Date().toLocaleString('fa-IR'),
+      prods: prods2,
+    };
+    console.log('[A5_TRY] requesting image...');
+    const uri = await Promise.race([
+      requestInvoiceImage(imgData),
+      new Promise<string>((resolve) => setTimeout(() => { console.log('[A5_TIMEOUT]'); resolve(''); }, 15000))
+    ]);
+    console.log('[A5_CAPTURE]', uri ? 'GOT len=' + uri.length : 'EMPTY');
+    if (uri) {
+      try {
+        const r = await rub.rubikaSendPhoto(t, id, uri, '🧾 فاکتور ' + inv);
+        console.log('[A5_SEND]', r.ok, r.error || '');
+        const cfg2 = await getBotConfig();
+        const adm2 = String((cfg2 && cfg2.rubika_admin_chat_id) || '').trim();
+        if (adm2 && adm2 !== id) {
+          try { await rub.rubikaSendPhoto(t, adm2, uri, '🧾 فاکتور ' + inv); } catch {}
+        }
+      } catch (e: any) { console.log('[A5_SEND_ERR]', e && e.message); }
+    }
+  } catch (e: any) { console.log('[A5_ERR]', e && e.message); }
+
+
+  console.log('[A5_QUEUE] start for', inv);
+  try {
+    const { requestInvoiceImage } = await import('./lib.invoice.capture');
+    const rub = await import('./lib.assistant.rubika');
+    const prods2 = await getProducts().catch(() => []);
+    const imgItems = items.map((it: any) => {
+      const p = (prods2 || []).find((x: any) => String(x.code) === String(it.code));
+      const packSize = Number(p?.pack_size || p?.items_per_pack) || 1;
+      return { modelCode: it.code, modelName: it.name, shelf: p?.shelf || '', quantity: it.qty, priceUnit: it.priceUnit, total: it.total, base_unit: p?.base_unit || 'جفت', pack_unit: p?.pack_unit || 'کارتن', pack_size: packSize };
+    });
+    const imgData = {
+      customer: { name: st.name || '', phone: st.phone || '', code: cc, address: st.address || '', shipping: st.shipping || '' },
+      current: { invoiceNumber: inv, items: imgItems, sales: tot, payments: 0, balance: tot },
+      previous: __prev && __prev.balance ? { balance: __prev.balance } : null,
+      totals: { sales: tot, payments: 0, balance: tot + ((__prev && __prev.balance) || 0) },
+      timeString: new Date().toLocaleString('fa-IR'),
+      prods: prods2,
+    };
+    const uri = await Promise.race([requestInvoiceImage(imgData), new Promise<string>((resolve) => setTimeout(() => { console.log("[A5_RACE_TIMEOUT]"); resolve(""); }, 20000))]);
+    console.log('[A5_CAPTURE]', uri ? 'got' : 'EMPTY');
+    if (uri) {
+      const r = await rub.rubikaSendPhoto(t, id, uri, '🧾 فاکتور ' + inv);
+      console.log('[A5_SEND]', r.ok, r.error || '');
+      try {
+        const cfg2 = await getBotConfig();
+        const adm2 = String((cfg2 && cfg2.rubika_admin_chat_id) || '').trim();
+        if (adm2 && adm2 !== id) await rub.rubikaSendPhoto(t, adm2, uri, '🧾 فاکتور ' + inv);
+      } catch {}
+    }
+  } catch (e: any) { console.log('[A5_ERR]', e && e.message); }
+
+  try { await sendInvoiceImageA5(t, id, st, cc, inv, items, tot, __prev || {}); } catch (e: any) { console.log('[A5_CALL_ERR]', e && e.message); }
+  try {
+    const cfgA5 = await getBotConfig();
+    const admA5 = String((cfgA5 && cfgA5.rubika_admin_chat_id) || '').trim();
+    if (admA5 && admA5 !== id) await sendInvoiceImageA5(t, admA5, st, cc, inv, items, tot, __prev || {});
+  } catch {}
+
 
   // ارسال تصویر A5 با همان داده
   try {
@@ -379,12 +568,14 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
     const rub = await import('./lib.assistant.rubika');
     const sendA5 = async (dest: string) => {
       try {
-        const uri = await requestInvoiceImage(imageData);
+        const uri = await Promise.race([requestInvoiceImage(imageData), new Promise<string>((resolve) => setTimeout(() => { console.log("[A5_RACE_TIMEOUT]"); resolve(""); }, 20000))]);
         if (!uri) return;
         await rub.rubikaSendPhoto(t, dest, uri, '🧾 فاکتور ' + inv);
       } catch (e: any) { console.log('[A5_IMG_ERR]', e && e.message); }
     };
+    console.log('[A5_SEND_START]', inv);
     await sendA5(id);
+    console.log('[A5_SEND_DONE]', inv);
     try {
       const cfg = await getBotConfig();
       const adm = String((cfg && cfg.rubika_admin_chat_id) || '').trim();
@@ -394,20 +585,26 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
 }
 
 /* ---------------- فرم واریزی ---------------- */
-async function showPaymentForm(t: string, id: string) {
-  const form = [
-    '💰 فرم ثبت واریز',
-    '---------------------------------------',
-    'مبلغ پرداختی:',
-    'تاریخ واریز (مثال: 1403/09/15 14:30:45):',
-    'نام بانک:',
-    'صاحب حساب:',
-    'شماره فاکتور:',
-    'کد مشتری:',
-    '---------------------------------------',
-    'فرم را کپی کنید، پر کنید و بفرستید.'
-  ].join('\n');
-  await botSend(t, id, form, { rows: [row(B_CANCEL), row(B_HOME)] });
+async function showPaymentForm(t, id) {
+  
+async function getLastInvInfo(_id) { return null; }
+const last = await getLastInvInfo(id);
+  const p = await getProfile(id);
+  const inv = (last && last.invoice_number) || '';
+  const cc = (last && last.customer_code) || '';
+  const nm = (last && last.customer_name) || (p && p.name) || '';
+  const sep = '━━━━━━━━━━━━━━━━━━';
+  const lines = [
+    '💰 فرم ثبت واریز', sep,
+    'شماره فاکتور: ' + inv,
+    'کد مشتری: ' + cc,
+    'نام مشتری: ' + nm,
+    sep,
+    'مبلغ پرداختی:', 'نام بانک:', 'صاحب حساب:',
+    sep,
+    '(فقط مبلغ، بانک و صاحب حساب را پر کنید — تاریخ خودکار ثبت می‌شود)'
+  ];
+  await botSend(t, id, lines.join('\n'), { rows: [row(B_CANCEL), row(B_HOME)] });
 }
 
 function parsePaymentForm(rawText: string) {
@@ -545,50 +742,30 @@ function _mzUnits(prods: any[], cfg: any) {
   };
 }
 
-function _mzForm(prods: any[], cfg: any, cartItems?: any[]): string {
+async function _mzForm(prods, cfg, cartItems, chatId) {
   const u = _mzUnits(prods, cfg);
-  const cartArr = Array.isArray(cartItems) ? cartItems : [];
-  const numPad = (v: string, w: number) => { let s = String(v || ''); while (s.length < w) s = ' ' + s; return s.slice(-w); };
-  const txtPad = (v: string, w: number) => { let s = String(v || ''); while (s.length < w) s = s + ' '; return s.slice(0, w); };
-  const header = ['ردیف', txtPad('کد مدل', 12)];
-  if (u.showPack) header.push(numPad(u.packLabel, 10));
-  if (u.showBase) header.push(numPad(u.baseLabel, 10));
-  const head = header.join(' | ');
-  const sep = '─'.repeat(Math.max(30, head.length + 6));
+  const arr = Array.isArray(cartItems) ? cartItems : [];
+  const p = chatId ? await getProfile(chatId) : {};
+  const padN = (v, w) => { let s = String(v || ''); while (s.length < w) s = ' ' + s; return s.slice(-w); };
+  const padT = (v, w) => { let s = String(v || ''); while (s.length < w) s = s + ' '; return s.slice(0, w); };
+  const hdr = ['ردیف', 'کد مدل'];
+  if (u.showPack) hdr.push(u.packLabel);
+  if (u.showBase) hdr.push(u.baseLabel);
+  const head = hdr.join('|');
+  const sep = '─'.repeat(Math.max(24, head.length + 4));
   let rows = '';
-  for (let i = 1; i <= 15; i++) {
-    const fa = String(i).replace(/[0-9]/g, (d: string) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-    const ci = cartArr[i - 1];
-    const codeCell = txtPad(ci && ci.code ? String(ci.code) : '', 12);
-    const packCell = numPad(ci && ci.qty ? String(ci.qty) : '', 10);
-    const baseCell = numPad('', 10);
-    const c = [numPad(fa, 5), codeCell];
-    if (u.showPack) c.push(packCell);
-    if (u.showBase) c.push(baseCell);
-    rows += c.join(' | ') + '\n' + sep + '\n';
+  for (let i = 1; i <= 8; i++) {
+    const ci = arr[i - 1];
+    const cells = [padN(String(i), 5), padT(ci && ci.code ? String(ci.code) : '', 10)];
+    if (u.showPack) cells.push(padN(ci && ci.qty ? String(ci.qty) : '', 6));
+    if (u.showBase) cells.push(padN('', 6));
+    rows += cells.join(' | ') + '\n';
   }
-  return [
-    '⚖️ میزان',
-    'حساب‌ها دقیق، معاملات امن، ذهن آسوده',
-    sep,
-    '🧾 فرم سفارش فروش',
-    sep,
-    'نام:',
-    sep,
-    'تلفن:',
-    sep,
-    'آدرس:',
-    sep,
-    'باربری:',
-    sep,
-    head,
-    sep,
-    rows.trimEnd(),
-    sep,
-    'توضیحات:',
-    sep,
-    'فرم را کپی کنید، در ستون‌ها پر کنید و بفرستید.',
-  ].join('\n');
+  return ['⚖️ میزان — فرم سفارش', sep,
+    'نام: ' + (p.name || ''), 'تلفن: ' + (p.phone || ''),
+    'آدرس: ' + (p.address || ''), 'باربری: ' + (p.shipping || ''),
+    sep, head, sep, rows.trimEnd(), sep,
+    '(فقط ردیف‌های لازم را پر کنید — ردیف‌های خالی را حذف نکنید)'].join('\n');
 }
 
 function _mzParse(rawText: string, prods: any[], cfg: any) {
@@ -677,12 +854,15 @@ async function _mzOrderHook(t: string, id: string, raw: string, low: string, st:
 
   if (isFormCmd) {
     await setState(id, { step: 'mz_form' });
-    await botSend(t, id, _mzForm(prods, cfg, await getCart(id)), { rows: [row(B_CANCEL), row(B_HOME)] });
+    await botSend(t, id, await _mzForm(prods, cfg, await getCart(id), id), { rows: [row(B_CANCEL), row(B_HOME)] });
     return true;
   }
 
   if (st && st.step === 'mz_form') {
     const draft = _mzParse(raw, prods, cfg);
+    if (draft.info && (draft.info.name || draft.info.phone)) {
+      try { await saveProfile(id, { name: draft.info.name || '', phone: draft.info.phone || '', address: draft.info.address || '', shipping: draft.info.shipping || '' }); } catch {}
+    }
     if (!draft.items.length) {
       await botSend(t, id, 'هیچ ردیف کالای معتبری در فرم ندیدم.\nکد مدل باید دقیقاً مثل «لیست محصولات» باشد.\n\nبرای خروج «لغو» را بزنید.', { rows: [row(B_LIST), row(B_CANCEL), row(B_HOME)] });
       return true;
@@ -1005,4 +1185,15 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
     console.log('[BOT_CRASH]', e && e.message);
     return { ok: false, processed, error: String((e && e.message) || e) };
   } finally { _busy = false; }
+}
+
+// ─── Rate Limit Flag (added for worker compatibility) ───
+let _mzRateLimitFlag = false;
+export function consumeBotRateLimitFlag(): boolean {
+  const v = _mzRateLimitFlag;
+  _mzRateLimitFlag = false;
+  return v;
+}
+export function setBotRateLimitFlag(v: boolean): void {
+  _mzRateLimitFlag = v;
 }

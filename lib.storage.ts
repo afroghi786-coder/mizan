@@ -238,6 +238,7 @@ export async function canUseDevice(userId: string): Promise<{ ok: boolean; locke
 }
 
 export default AsyncStorage;
+
 export { AsyncStorage };
 
 

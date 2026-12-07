@@ -1,4 +1,4 @@
-import { getProducts as mzGetProducts } from './lib.offline';
+import { getProducts as mzGetProducts , getPartners } from './lib.offline';
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Modal, TextInput, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { getProducts } from './lib.offline';
@@ -12,6 +12,9 @@ import {
   getOrders, getRateSnapshots, getRateSummary, getAdsQueue, getAdsHistory,
   getAssistantInvoices, updateAssistantInvoice, approveAssistantInvoice, deleteAssistantInvoice, transferAssistantInvoice, issueAssistantInvoice,
 } from './lib.assistant';
+import DateField from './lib.datefield';
+import { toStorageDateFull } from './lib.offline';
+
 
 // --- Autocomplete سبک برای انتخاب مدل (مستقل، بدون وابستگی به App.tsx) ---
 const InlineAutocomplete = ({ value, onChange, onSelect, options, placeholder, width }: any) => {
@@ -24,43 +27,7 @@ const InlineAutocomplete = ({ value, onChange, onSelect, options, placeholder, w
     return f; // حذف محدودیت 50 تایی
   }, [options, q]);
 
-const openEditModal = (inv: any) => {
-    console.log('[OPEN_EDIT] باز کردن مودال برای فاکتور:', inv.invoice_number);
-    console.log('[OPEN_EDIT] نمونه آیتم دریافتی از دیتابیس:', inv.items ? inv.items[0] : 'بدون آیتم');
-    
-    setEditInv({ ...inv, invoiceDiscount: Number(inv.invoiceDiscount || inv.invoice_discount || 0) });
-    setEditName(String(inv.customer_name || inv.name || ''));
-    setEditPhone(String(inv.phone || ''));
-    setEditAddress(String(inv.customer_address || inv.address || ''));
-    setEditShipping(String(inv.customer_shipping || inv.shipping || ''));
-    
-    setEditItems((Array.isArray(inv.items) ? inv.items : []).map((r: any) => {
-      // نگاشت دقیق: دیتابیس 'code' و 'name' ذخیره می‌کند، اما UI به 'modelCode' و 'modelName' نیاز دارد
-      return {
-        rowId: r.id || r.rowId || null,
-        modelCode: r.code || r.modelCode || '',
-        modelName: r.name || r.modelName || '',
-        quantity: r.qty || r.quantity || 0,
-        priceUnit: r.priceUnit || 0,
-        discount: r.discount || 0,
-        payment: r.payment || 0,
-        description: r.description || '',
-        depositDate: r.depositDate || r.deposit_date || '',
-        bankName: r.bankName || r.bank_name || '',
-        accountHolder: r.accountHolder || r.account_holder || '',
-        accountHolderCode: r.accountHolderCode || r.account_holder_code || '',
-        shipping: r.shipping || '',
-        base_unit: r.base_unit || 'عدد',
-        pack_unit: r.pack_unit || 'بسته',
-        pack_size: Number(r.pack_size) || 0,
-        entered_unit: 'base',
-        entered_qty: r.qty || r.quantity || 0,
-        _deleted: false,
-        _new: false
-      };
-    }));
-    console.log('[OPEN_EDIT] نمونه آیتم نگاشت‌شده به State:', (Array.isArray(inv.items) ? inv.items : [])[0]);
-  };
+/* OPEN_EDIT_REMOVED */
   return (
     <View style={{ width: width || 180, position: 'relative', zIndex: 50 }}>
       <View style={{ flexDirection: 'row-reverse', alignItems: 'center' }}>
@@ -78,7 +45,7 @@ const openEditModal = (inv: any) => {
         </TouchableOpacity>
       </View>
       {open && list.length > 0 && (
-        <View style={{ position: 'absolute', top: 32, right: 0, width: 230, backgroundColor: '#fff', borderWidth: 1, borderColor: '#7c3aed', borderRadius: 4, maxHeight: 190, zIndex: 9999, elevation: 10 }}>
+        <View style={{ position: 'absolute', top: 32, right: 0, width: 230, backgroundColor: '#fff', borderWidth: 1, borderColor: '#7c3aed', borderRadius: 4, maxHeight: 190, zIndex: 9999, elevation: 9999 }}>
           <ScrollView nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
             {list.map((opt: string, idx: number) => (
               <TouchableOpacity
@@ -169,30 +136,41 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
   const [editItems, setEditItems] = useState<any[]>([]);
   const [editSaving, setEditSaving] = useState(false);
 
-  const setModel = (i: number, v: string) => {
-    console.log('[SET_MODEL] انتخاب شد:', v, '| تعداد محصولات:', mzProds.length);
-    const p = (mzProds || []).find((x: any) => String(x.name || '').trim() === String(v).trim());
-    console.log('[SET_MODEL] محصول پیدا شد:', p ? p.name : 'NULL');
-    
-    setEditItems((prev: any[]) => {
-      const n = Array.isArray(prev) ? [...prev] : [];
-      const row: any = { ...(n[i] || {}) };
-      row.modelName = v;
-      if (p) {
-        row.modelCode = p.code || '';
-        row.priceUnit = Number(p.price) || 0;
-        row.base_unit = p.base_unit || 'عدد';
-        row.pack_unit = p.pack_unit || 'بسته';
-        row.pack_size = Number(p.pack_size) || 0;
-        row.entered_unit = 'base';
-        console.log('[SET_MODEL] فیلدها پر شدند:', { code: row.modelCode, price: row.priceUnit });
-      } else {
-        console.warn('[SET_MODEL] محصول پیدا نشد!');
-      }
-      n[i] = row;
-      return n;
-    });
+  const openEditModal = (inv: any) => {
+    console.log('[OPEN_EDIT] Raw items from DB:', inv.items);
+    setEditInv({ ...inv, invoiceDiscount: Number(inv.invoiceDiscount || inv.invoice_discount || 0) });
+    setEditName(String(inv.customer_name || inv.name || ''));
+    setEditPhone(String(inv.phone || ''));
+    setEditAddress(String(inv.customer_address || inv.address || ''));
+    setEditShipping(String(inv.customer_shipping || inv.shipping || ''));
+
+    const mappedItems = (Array.isArray(inv.items) ? inv.items : []).map((r: any) => ({
+      rowId: r.id || r.rowId || null,
+      modelCode: r.code || r.modelCode || '',      // ✅ نگاشت حیاتی
+      modelName: r.name || r.modelName || '',      // ✅ نگاشت حیاتی
+      quantity: r.qty || r.quantity || 0,
+      priceUnit: r.priceUnit || 0,
+      discount: r.discount || 0,
+      payment: r.payment || 0,
+      description: r.description || '',
+      depositDate: r.depositDate || r.deposit_date || '',
+      bankName: r.bankName || r.bank_name || '',
+      accountHolder: r.accountHolder || r.account_holder || '',
+      accountHolderCode: r.accountHolderCode || r.account_holder_code || '',
+      shipping: r.shipping || '',
+      base_unit: r.base_unit || 'عدد',
+      pack_unit: r.pack_unit || 'بسته',
+      pack_size: Number(r.pack_size) || 0,
+      entered_unit: 'base',
+      entered_qty: r.qty || r.quantity || 0,
+      _deleted: false,
+      _new: false
+    }));
+    console.log('[OPEN_EDIT] Mapped items to State:', mappedItems[0]);
+    setEditItems(mappedItems);
   };
+
+  ;
   const [mzProds, setMzProds] = React.useState<any[]>([]);
 
   const [partiesList, setPartiesList] = React.useState<any[]>([]);
@@ -206,7 +184,9 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
         const p = await getParties(); setPartiesList(Array.isArray(p) ? p : []);
         const b = await getBanks(); setBanksList(Array.isArray(b) ? b : []);
         const s = await getShippings(); setShippingsList(Array.isArray(s) ? s : []);
-        const partners = await getPartners(); setPartnersList(Array.isArray(partners) ? partners : []);
+        const partners = await getPartners(); 
+        console.log('[PARTNERS] تعداد شرکا:', Array.isArray(partners) ? partners.length : 0);
+        setPartnersList(Array.isArray(partners) ? partners : []);
         console.log('[RESOURCES LOADED] parties:', partiesList.length, 'banks:', banksList.length, 'shippings:', shippingsList.length);
       } catch (e) { console.error('[RESOURCES ERR]', e); }
     })();
@@ -245,8 +225,15 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
     }]); 
   };
 
-  const updEditRow = (i: number, f: string, v: any) => { 
-
+  const updEditRow = (i: number, f: string, v: any) => {
+    setEditItems((prev: any[]) => {
+      const n = Array.isArray(prev) ? [...prev] : [];
+      if (n[i]) {
+        (n[i] as any)[f] = v;
+      }
+      return n;
+    });
+  }
   const setModel = (i: number, v: string) => {
     console.log('[SET_MODEL] انتخاب شد:', v, '| تعداد محصولات:', mzProds.length);
     const p = (mzProds || []).find((x: any) => String(x.name || '').trim() === String(v).trim());
@@ -270,11 +257,8 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
       n[i] = row;
       return n;
     });
-  };;
-    const n = [...editItems]; 
-    (n[i] as any)[f] = v; 
-    setEditItems(n); 
   };
+;
 
   const __editRowsLive = editItems.filter((r: any) => !r._deleted);
   const editItemsTotal = __editRowsLive.reduce((a: number, r: any) => 
@@ -320,7 +304,6 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
         total: finalTotal,
         paid: finalPaid,
         invoiceDiscount: editDiscount,
-        invoiceDiscount: editDiscount
       });
       
       setAssistantInvoices(await getAssistantInvoices());
@@ -438,14 +421,7 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
     } catch { return 0; }
   };;
 
-  const openEditModal = (inv: any) => {
-    setEditInv({ ...inv, invoiceDiscount: inv.invoiceDiscount || 0 });
-    setEditName(String(inv.customer_name || ''));
-    setEditPhone(String(inv.phone || ''));
-    setEditAddress(String(inv.customer_address || ''));
-    setEditShipping(String(inv.customer_shipping || ''));
-    setEditItems(Array.isArray(inv.items) ? inv.items.map((it: any) => ({ ...it })) : []);
-  };
+  /* OPEN_EDIT_REMOVED */
 
   const closeEditModal = () => {
     setEditInv(null);
@@ -976,7 +952,7 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
               </View>
             </View>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1, backgroundColor: '#ffffff' }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1, backgroundColor: '#ffffff' }} nestedScrollEnabled={true} contentContainerStyle={{ flexGrow: 1 }}>
               <View style={{ minWidth: 1400 }}>
                 <View style={{ flexDirection: 'row-reverse', backgroundColor: '#f1f5f9', borderBottomWidth: 2, borderColor: '#cbd5e1', paddingVertical: 8, paddingHorizontal: 4 }}>
                   <Text style={{ width: 36, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>#</Text>
@@ -1009,12 +985,12 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
                   const lb = Math.max(0, Math.round(lt - (Number(r.payment) || 0) - (__invDisc * __share)));
 
                   return (
-                    <View key={i} style={{ flexDirection: 'row-reverse', paddingVertical: 6, paddingHorizontal: 4, borderBottomWidth: 1, borderColor: '#e2e8f0', backgroundColor: r._deleted ? '#f1f5f9' : (i % 2 === 0 ? '#ffffff' : '#f8fafc'), opacity: r._deleted ? 0.5 : 1, alignItems: 'center' }}>
+                    <View key={i} style={{ flexDirection: 'row-reverse', paddingVertical: 6, paddingHorizontal: 4, borderBottomWidth: 1, borderColor: '#e2e8f0', backgroundColor: r._deleted ? '#f1f5f9' : (i % 2 === 0 ? '#ffffff' : '#f8fafc'), opacity: r._deleted ? 0.5 : 1, alignItems: 'center', zIndex: 100 }}>
                       <Text style={{ width: 36, textAlign: 'center', fontSize: 12, color: '#d4af37', fontWeight: 'bold' }}>{i + 1}</Text>
                       <View style={{ width: 90, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={r.modelCode} onChangeText={(v) => updEditRow(i, 'modelCode', v)} editable={!r._deleted} /></View>
-                      <View style={{ width: 180, paddingHorizontal: 2 }}>
-    <InlineAutocomplete
-      value={r.modelName}
+                      <View style={{ width: 180, paddingHorizontal: 2, position: 'relative', zIndex: 1000 }}>
+                    <InlineAutocomplete
+                      value={r.modelName}
       onChange={(v: string) => updEditRow(i, 'modelName', v)}
       onSelect={(v: string) => setModel(i, v)}
       options={(mzProds || []).map((p: any) => p.name).filter(Boolean)}
@@ -1032,21 +1008,26 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
                       <Text style={{ width: 100, textAlign: 'center', fontSize: 11, color: '#059669', fontWeight: 'bold' }}>{lt ? fmt(lt) : '—'}</Text>
                       <View style={{ width: 100, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={String(r.payment || '')} onChangeText={(v) => updEditRow(i, 'payment', parseNum(v))} keyboardType="numeric" editable={!r._deleted} /></View>
                       <Text style={{ width: 100, textAlign: 'center', fontSize: 11, color: lb > 0 ? '#dc2626' : '#059669', fontWeight: 'bold' }}>{lt ? fmt(lb) : '—'}</Text>
-                      <View style={{ width: 140, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={r.depositDate || ''} onChangeText={(v) => updEditRow(i, 'depositDate', v)} editable={!r._deleted} /></View>
-                      <View style={{ width: 100, paddingHorizontal: 2 }}>
-    <InlineAutocomplete
-      value={r.bankName}
-      onChange={(v: string) => updEditRow(i, 'bankName', v)}
-      options={(typeof banksList !== 'undefined' ? banksList : []).map((b: any) => b.name).filter(Boolean)}
-      placeholder="بانک"
-      width={92}
-    />
-  </View>
-                      <View style={{ width: 130, paddingHorizontal: 2 }}>
-    <InlineAutocomplete
-      value={r.accountHolder}
-      onChange={(v: string) => updEditRow(i, 'accountHolder', v)}
-      onSelect={(v: string) => {
+                      <View style={{ width: 140, paddingHorizontal: 2, position: 'relative', zIndex: 5000 }}>
+                        <DateField 
+                          value={r.depositDate || ''} 
+                          onChange={(v: string) => updEditRow(i, 'depositDate', v)} 
+                          compact 
+                        />
+                      </View>
+                      <View style={{ width: 100, paddingHorizontal: 2, position: 'relative', zIndex: 2000 }}>
+                    <InlineAutocomplete
+                      value={r.bankName}
+                      onChange={(v: string) => updEditRow(i, 'bankName', v)}
+                      options={(typeof banksList !== 'undefined' ? banksList : []).map((b: any) => b.name).filter(Boolean)}
+                      placeholder="بانک"
+                    />
+                  </View>
+                      <View style={{ width: 130, paddingHorizontal: 2, position: 'relative', zIndex: 3000 }}>
+                    <InlineAutocomplete
+                      value={r.accountHolder}
+                      onChange={(v: string) => updEditRow(i, 'accountHolder', v)}
+                      onSelect={(v: string) => {
                         const allAccounts = [
                           ...(typeof partiesList !== 'undefined' ? partiesList : []),
                           ...(typeof partnersList !== 'undefined' ? partnersList : [])
@@ -1057,22 +1038,24 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
                           if (account.bank) updEditRow(i, 'bankName', account.bank);
                         }
                       }}
-      options={(partiesList || []).map((p: any) => p.name).filter(Boolean)}
-      placeholder="صاحب حساب"
-      width={122}
-    />
-  </View>
+                      options={[
+                        ...(typeof partiesList !== 'undefined' ? partiesList : []),
+                        ...(typeof partnersList !== 'undefined' ? partnersList : [])
+                      ].map((p: any) => p.name).filter(Boolean)}
+                      placeholder="صاحب حساب"
+                    />
+                  </View>
                       <View style={{ width: 110, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#f8fafc', color: '#059669', fontWeight: 'bold' }} value={r.accountHolderCode || ''} editable={false} /></View>
                       <View style={{ width: 140, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'right', backgroundColor: '#fff' }} value={r.description || ''} onChangeText={(v) => updEditRow(i, 'description', v)} editable={!r._deleted} /></View>
-                      <View style={{ width: 130, paddingHorizontal: 2 }}>
-    <InlineAutocomplete
-      value={r.shipping}
-      onChange={(v: string) => updEditRow(i, 'shipping', v)}
-      options={(typeof shippingsList !== 'undefined' ? shippingsList : []).map((s: any) => s.name).filter(Boolean)}
-      placeholder="باربری"
-      width={122}
-    />
-  </View>
+                      <View style={{ width: 130, paddingHorizontal: 2, position: 'relative', zIndex: 3000 }}>
+                    <InlineAutocomplete
+                      value={r.shipping}
+                      onChange={(v: string) => updEditRow(i, 'shipping', v)}
+                      onSelect={(v: string) => updEditRow(i, 'shipping', v)}
+                      options={(typeof shippingsList !== 'undefined' ? shippingsList : []).map((s: any) => s.name).filter(Boolean)}
+                      placeholder="باربری"
+                    />
+                  </View>
                       <TouchableOpacity onPress={() => delEditRow(i)} style={{ width: 56, alignItems: 'center', justifyContent: 'center' }}>
                         <Text style={{ fontSize: 18 }}>{r._deleted ? '↺' : '🗑️'}</Text>
                       </TouchableOpacity>

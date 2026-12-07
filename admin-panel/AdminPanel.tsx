@@ -1,8 +1,8 @@
-import { displayDate, displayDateOnly } from './lib-date';
+import { displayDate, displayDateOnly } from '../lib-date';
 // AdminPanel.tsx — پنل ادمین کامل با ۳ تب
 import { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator, Modal } from 'react-native';;
-import { supabaseAdmin as supabase } from './lib.supabase.admin';
+import { supabaseAdmin as supabase } from '../lib.supabase.admin';
 import SupportAdminPanel from './SupportAdminPanel';
 import OfflineLicenseGenerator from './OfflineLicenseGenerator';
 import LicenseAdminPanel from './LicenseAdminPanel';

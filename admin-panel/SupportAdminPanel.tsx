@@ -9,9 +9,9 @@ import {
   adminGetOpenSupportCount,
   adminGetUnreadMessagesCount,
   adminGetUnreadCountsByTicket,
-} from './lib.supportAdmin';
-import { pollSupportAdminNotifications } from './lib.supportNotify';
-import { getSupportSettings, saveSupportSettings, SupportSettings } from './lib.supportSettings';
+} from '../lib.supportAdmin';
+import { pollSupportAdminNotifications } from '../lib.supportNotify';
+import { getSupportSettings, saveSupportSettings, SupportSettings } from '../lib.supportSettings';
 
 export default function SupportAdminPanel({ showToast }: any) {
   const [filter, setFilter] = useState<'all'|'open'|'in_progress'|'closed'>('all');

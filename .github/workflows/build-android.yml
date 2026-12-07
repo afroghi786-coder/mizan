@@ -43,8 +43,6 @@ jobs:
           rm -f index.admin.ts
           rm -f lib.supabase.admin.ts
           rm -f lib.supportAdmin.ts
-          rm -f lib.supportNotify.ts
-          rm -f lib.supportSettings.ts
       - name: Override app.json for build
         run: |
           node -e "

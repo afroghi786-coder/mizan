@@ -25,7 +25,7 @@ jobs:
           packages: 'platforms;android-36 build-tools;36.0.0 ndk;27.0.12077973 cmake;3.22.1'
       - name: Detect Build Type
         run: |
-          if [[ "\${{ github.event.head_commit.message }}" == *"[admin]"* ]]; then
+          if [[ "${{ github.event.head_commit.message }}" == *"[admin]"* ]]; then
             echo "IS_ADMIN=1" >> \$GITHUB_ENV
             echo "APP_ENTRY=index.admin.ts" >> \$GITHUB_ENV
             echo "APP_NAME=میزان ادمین" >> \$GITHUB_ENV
@@ -85,6 +85,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mizan-apk
+          name: ${{ env.IS_ADMIN == '1' && 'mizan-admin-apk' || 'mizan-apk' }}
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30

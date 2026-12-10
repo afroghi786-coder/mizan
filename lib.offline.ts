@@ -902,6 +902,14 @@ export async function deleteSale(inv: string) {
     throw new Error('برای این فاکتور برگشت فعال وجود دارد. ابتدا برگشت‌ها را حذف کنید.');
   }
   await recordTombstone('sales', String(inv));
+  _clearInvCache();
+  const _sales = (await getLocal<any[]>('sales')) || [];
+  await setLocal('sales', _sales.filter((s: any) => String(s.invoice_number || '').trim() !== String(inv).trim()));
+  const _allFull = (await getLocal<any[]>('all_sales_full')) || [];
+  await setLocal('all_sales_full', _allFull.filter((s: any) => String(s.invoice_number || '').trim() !== String(inv).trim()));
+  const _allLookup = (await getLocal<any[]>('all_sales_for_lookup')) || [];
+  await setLocal('all_sales_for_lookup', _allLookup.filter((s: any) => String(s.invoice_number || '').trim() !== String(inv).trim()));
+  try { if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:inventory-refresh')); } catch {}
   const grouped = (await getLocal<any[]>('sales_grouped')) || [];
   await setLocal('sales_grouped', grouped.filter((g: any) => g.invoice !== inv));
   try { await _pushAudit({ type: 'sale_delete', table: 'sales', key: String(inv), at: new Date().toISOString(), device_id: (await AsyncStorage.getItem('@mizan_device_id')) || '', summary: 'حذف فاکتور فروش' }); } catch {}
@@ -910,6 +918,13 @@ export async function deleteSale(inv: string) {
   } else {
     await enqueue('deleteSale', inv);
   }
+  // __DEFER_HEAVY__: به تعویق انداختن محاسبات سنگین انبار
+  setTimeout(async () => {
+    try {
+      if (typeof _clearKardexCache === "function") _clearKardexCache();
+      await computeLocalInventory();
+    } catch {}
+  }, 100);
 }
 
 export async function deletePurchase(inv: string) {
@@ -918,6 +933,12 @@ export async function deletePurchase(inv: string) {
     throw new Error('برای این فاکتور برگشت فعال وجود دارد. ابتدا برگشت‌ها را حذف کنید.');
   }
   await recordTombstone('purchases', String(inv));
+  _clearInvCache();
+  const _purchases = (await getLocal<any[]>('purchases')) || [];
+  await setLocal('purchases', _purchases.filter((p: any) => String(p.invoice_number || '').trim() !== String(inv).trim()));
+  const _allPur = (await getLocal<any[]>('all_purchases_full')) || [];
+  await setLocal('all_purchases_full', _allPur.filter((p: any) => String(p.invoice_number || '').trim() !== String(inv).trim()));
+  try { if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:inventory-refresh')); } catch {}
   const grouped = (await getLocal<any[]>('purchases_grouped')) || [];
   await setLocal('purchases_grouped', grouped.filter((g: any) => g.invoice !== inv));
   try { await _pushAudit({ type: 'purchase_delete', table: 'purchases', key: String(inv), at: new Date().toISOString(), device_id: (await AsyncStorage.getItem('@mizan_device_id')) || '', summary: 'حذف فاکتور خرید' }); } catch {}
@@ -926,6 +947,7 @@ export async function deletePurchase(inv: string) {
   } else {
     await enqueue('deletePurchase', inv);
   }
+  try { if (typeof _clearKardexCache === "function") _clearKardexCache(); await computeLocalInventory(); } catch {}
 }
 
 export async function getSettings() {
@@ -1456,6 +1478,8 @@ export async function generateInvoiceNumber(): Promise<string> {
   try {
     const d = new Date();
     const ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    const devId = (await AsyncStorage.getItem('@mizan_device_id')) || 'DEV';
+    const devShort = String(devId).slice(-4).toUpperCase();
     const grouped = (await getLocal<any[]>('sales_grouped')) || [];
     const rows = (await getLocal<any[]>('sales')) || [];
     const q = await getQueue();
@@ -1465,20 +1489,20 @@ export async function generateInvoiceNumber(): Promise<string> {
     q.forEach((item: any) => { if (item.op === 'createSale' && item.payload?.invoiceNumber) allInvs.add(String(item.payload.invoiceNumber)); });
     let maxN = 1000;
     for (const inv of allInvs) {
-      const m = String(inv).match(/^(\d{6})-(\d+)$/);
+      const m = String(inv).match(/(?:^|[-_])(\d{6})-(\d+)$/);
       if (m && m[1] === ds) {
         const n = parseInt(m[2], 10);
         if (n > maxN) maxN = n;
       }
     }
-    return ds + '-' + String(maxN + 1).padStart(4, '0');
+    return devShort + '-' + ds + '-' + String(maxN + 1).padStart(4, '0');
   } catch {
     const d = new Date();
-    return String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-1001';
+    return 'ERR-' + String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-1001';
   }
 }
 
-export async function generateCustomerCode(): Promise<string> {
+export async function generateCustomerCode(phone?: string, name?: string): Promise<string> {
   const salesGrouped = (await getLocal<any[]>('sales_grouped')) || [];
   const salesRaw = (await getLocal<any[]>('sales')) || [];
   const queue = await getQueue();
@@ -1489,10 +1513,22 @@ export async function generateCustomerCode(): Promise<string> {
     ...queue.filter((q: any) => q.op === 'createSale').map((q: any) => q.payload?.customerCode || ''),
   ];
   for (const ccode of all) {
-    const m = String(ccode).match(/^M_(\d+)$/);
+    const m = String(ccode).match(/^(?:OFF_)?M_(\d+)$/);
     if (m) { const n = +m[1]; if (n > maxN) maxN = n; }
   }
-  return 'M_' + (maxN + 1);
+  if (phone) {
+    try {
+      const parties = await getParties();
+      const p = (parties || []).find((x: any) => String(x.phone || '').replace(/[^0-9]/g, '') === String(phone).replace(/[^0-9]/g, ''));
+      if (p && p.code) return String(p.code);
+    } catch {}
+  }
+  try {
+    const { bridgeNextNumber } = await import('./lib.sheets');
+    const central = await bridgeNextNumber('customer', maxN);
+    if (central && central > maxN) return 'M_' + central;
+  } catch {}
+  return 'OFF_M_' + (maxN + 1);
 }
 
 
@@ -3648,7 +3684,7 @@ export async function getLedgerData(): Promise<any[]> {
     }
     if (item.op === 'createPurchase' && item.payload) {
       const inv = item.payload.invoiceNumber || item.payload.invoice_number || item.payload._pendingInvNumber || '';
-      if (inv && allPurchases.some((p: any) => String(p.invoice_number || '') === String(inv))) continue;
+      if (inv && allPurchases.some((p: any) => String(p.invoice_number || '') === String(inv))) allPurchases = allPurchases.filter((p: any) => String(p.invoice_number || '') !== String(inv)); // // __MIZAN_UNIFIED_SYNC_PATCH__
       const rows = item.payload.rows || item.payload.items || [];
       const baseDate = item.payload.invoiceDate || item.payload.date || new Date(item.ts || Date.now()).toISOString();
       for (const r of rows) {
@@ -4321,7 +4357,10 @@ export async function deleteParty(idOrPayload: any) {
   const _target = _list.find((x: any) => x.local_id === id || x.id === id);
   const _meta = _target ? { phone: String(_target.phone || '').replace(/[^0-9]/g, ''), code: String(_target.code || '').trim(), name: String(_target.name || '').trim() } : undefined;
   await recordTombstone('parties', String(id), _meta);
-  try { _invalidateDeletedPartiesCache(); } catch {}
+  // __DEFER_HEAVY__: به تعویق انداختن پاکسازی کش
+  setTimeout(() => {
+    try { _invalidateDeletedPartiesCache(); } catch {}
+  }, 100);
   const list = _list;
   await setLocal('parties', list.filter((x: any) => x.local_id !== id && x.id !== id));
   try { await _pushAudit({ type: 'party_delete', table: 'parties', key: String(id), at: new Date().toISOString(), device_id: (await AsyncStorage.getItem('@mizan_device_id')) || '', summary: 'حذف طرف‌حساب' }); } catch {}
@@ -4959,6 +4998,9 @@ export async function updateSale(payload: { invoiceNumber: string; rows: any[]; 
   const oldRows = list.filter((r: any) => String(r.invoice_number) === payload.invoiceNumber);
   await recordInvoiceAudit('sales', payload.invoiceNumber, oldRows, newRows);
   await setLocal('sales', [...filtered, ...newRows]);
+  // __DEFER_CACHE__: به تعویق انداختن پاک‌سازی کش برای جلوگیری از فریز UI
+  setTimeout(() => { try { _clearInvCache(); } catch(e) {} }, 50);
+  try { _clearInvCache(); } catch(e) {}
   try {
     const sgList = (await getLocal<any[]>('sales_grouped')) || [];
     const invKey = String(payload.invoiceNumber).trim();
@@ -5046,6 +5088,7 @@ export async function updatePurchase(payload: { invoiceNumber: string; rows: any
   const oldRows = list.filter((r: any) => String(r.invoice_number) === payload.invoiceNumber);
   await recordInvoiceAudit('purchases', payload.invoiceNumber, oldRows, newRows);
   await setLocal('purchases', [...filtered, ...newRows]);
+  try { _clearInvCache(); } catch(e) {}
 
   // UPDATE_GROUPED_PURCHASES — همگام‌سازی purchases_grouped با ویرایش جدید
   try {
@@ -5451,4 +5494,57 @@ export async function deletePurchaseReturn(localId: string) {
     });
   } catch {}
   await enqueue('deletePurchaseReturn', String(localId));
+}
+
+export async function cleanupDeletedInvoicesLocal() {
+  const dead = new Set<string>();
+  try {
+    const tomb = await getTombstones();
+    for (const t of tomb || []) {
+      const tb = String(t.table || '');
+      if (tb === 'sales' || tb === 'purchases') dead.add(String(t.key || '').trim());
+    }
+  } catch {}
+  try {
+    const q = await getQueue();
+    for (const it of q || []) {
+      if (it.op === 'deleteSale' || it.op === 'deletePurchase') dead.add(String(it.payload || '').trim());
+    }
+  } catch {}
+
+  if (!dead.size) return { removed: 0 };
+
+  let removed = 0;
+
+  for (const key of ['sales', 'all_sales_full', 'all_sales_for_lookup', 'purchases', 'all_purchases_full']) {
+    const list = (await getLocal<any[]>(key)) || [];
+    const filtered = list.filter((r: any) => !dead.has(String(r.invoice_number || r.invoice || '').trim()));
+    if (filtered.length !== list.length) {
+      removed += list.length - filtered.length;
+      await setLocal(key, filtered);
+    }
+  }
+
+  for (const key of ['sales_grouped', 'purchases_grouped']) {
+    const list = (await getLocal<any[]>(key)) || [];
+    const filtered = list.filter((g: any) => !dead.has(String(g.invoice || '').trim()));
+    if (filtered.length !== list.length) {
+      removed += list.length - filtered.length;
+      await setLocal(key, filtered);
+    }
+  }
+
+  try {
+    const storageModule = require('./lib.storage').default || require('./lib.storage');
+    const db = await storageModule.getDb();
+    if (db) {
+      for (const inv of dead) {
+        try { await db.runAsync('DELETE FROM sales_db WHERE invoice_number = ?', [inv]); } catch {}
+        try { await db.runAsync('DELETE FROM purchases_db WHERE invoice_number = ?', [inv]); } catch {}
+      }
+    }
+  } catch {}
+
+  try { _clearInvCache(); } catch {}
+  return { removed };
 }

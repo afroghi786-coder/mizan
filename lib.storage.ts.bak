@@ -1,0 +1,126 @@
+// lib.storage.ts — نسخه جامع (وب/الکترون/موبایل)
+import { Platform } from 'react-native';
+import RealAS from '@react-native-async-storage/async-storage';
+
+// تشخیص محیط
+const isWeb = Platform.OS === 'web';
+const isElectron =
+  typeof window !== 'undefined' &&
+  (!!(window as any).mizanElectron ||
+    /electron/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || ''));
+
+// IPC برای Electron
+const ipcRenderer: any =
+  isElectron && typeof window !== 'undefined' && (window as any).require
+    ? (window as any).require('electron').ipcRenderer
+    : null;
+
+if (isElectron) console.log('[storage] 🖥️ Electron detected — using SQLite via IPC');
+else if (isWeb) console.log('[storage] 🌐 Web — using localStorage');
+
+// ================= Namespace =================
+let currentUserId = '';
+export function setStorageUserId(uid: string | null | undefined) {
+  currentUserId = String(uid || '').trim();
+}
+export function getStorageUserId() { return currentUserId; }
+
+const EXEMPT_KEYS = new Set<string>([
+  '@mizan_license_data', '@mizan_last_license_check', '@mizan_lang',
+  '@mizan_lang_set', '@mizan_voice_lang', '@mizan_currency_cache',
+  '@mizan_device_id', '@mizan_device_lock_user',
+]);
+
+function _nsKey(key: string): string {
+  if (!key || !currentUserId) return key;
+  if (key.startsWith('@mizan_u_') || !key.startsWith('@mizan_') || EXEMPT_KEYS.has(key)) return key;
+  return '@mizan_u_' + currentUserId + '_' + key.slice(7);
+}
+function _logicalKey(key: string): string {
+  if (!currentUserId) return key;
+  const prefix = '@mizan_u_' + currentUserId + '_';
+  if (key.startsWith(prefix)) return '@mizan_' + key.slice(prefix.length);
+  return key;
+}
+function _belongsToCurrentOrGlobal(key: string): boolean {
+  if (!key.startsWith('@mizan_u_')) return true;
+  return key.startsWith('@mizan_u_' + currentUserId + '_');
+}
+
+// ================= Backend =================
+const AsyncStorage = {
+  async getItem(key: string): Promise<string | null> {
+    const k = _nsKey(key);
+    if (ipcRenderer) {
+      try { return await ipcRenderer.invoke('db-get', k); } catch { return null; }
+    }
+    return RealAS.getItem(k);
+  },
+  async setItem(key: string, value: string): Promise<void> {
+    const k = _nsKey(key);
+    if (ipcRenderer) {
+      try { await ipcRenderer.invoke('db-set', k, value); return; } catch {}
+    }
+    return RealAS.setItem(k, value);
+  },
+  async removeItem(key: string): Promise<void> {
+    const k = _nsKey(key);
+    if (ipcRenderer) {
+      try { await ipcRenderer.invoke('db-remove', k); return; } catch {}
+    }
+    return RealAS.removeItem(k);
+  },
+  async multiGet(keys: string[]): Promise<[string, string | null][]> {
+    const out: [string, string | null][] = [];
+    for (const k of keys) out.push([k, await AsyncStorage.getItem(k)]);
+    return out;
+  },
+  async multiSet(pairs: [string, string][]): Promise<void> {
+    for (const [k, v] of pairs) await AsyncStorage.setItem(k, v);
+  },
+  async multiRemove(keys: string[]): Promise<void> {
+    for (const k of keys) await AsyncStorage.removeItem(k);
+  },
+  async getAllKeys(): Promise<string[]> {
+    let physical: string[] = [];
+    if (ipcRenderer) {
+      try { physical = (await ipcRenderer.invoke('db-get-all-keys')) || []; } catch {}
+    }
+    if (!ipcRenderer) {
+      try { physical = await RealAS.getAllKeys(); } catch {}
+    }
+    return Array.from(new Set(physical))
+      .filter(_belongsToCurrentOrGlobal)
+      .map(_logicalKey);
+  },
+  async clear(): Promise<void> {
+    const keys = await AsyncStorage.getAllKeys();
+    for (const k of keys) await AsyncStorage.removeItem(k);
+  },
+  async flushGetRequests(): Promise<void> {},
+};
+
+// ================= Device lock =================
+const DEVICE_LOCK_KEY = '@mizan_device_lock_user';
+export async function getDeviceLock(): Promise<string> {
+  try { return String((await AsyncStorage.getItem(DEVICE_LOCK_KEY)) || '').trim(); } catch { return ''; }
+}
+export async function setDeviceLock(userId: string): Promise<void> {
+  try { const v = String(userId || '').trim(); if (v) await AsyncStorage.setItem(DEVICE_LOCK_KEY, v); } catch {}
+}
+export async function canUseDevice(userId: string): Promise<{ ok: boolean; lockedTo: string }> {
+  const current = String(userId || '').trim();
+  const lockedTo = await getDeviceLock();
+  if (!lockedTo) return { ok: true, lockedTo: '' };
+  if (!current) return { ok: false, lockedTo };
+  return { ok: lockedTo === current, lockedTo };
+}
+
+export default AsyncStorage;
+export { AsyncStorage };
+export async function __clearSeen() {
+  const A = (await import('./lib.storage')).default;
+  await A.removeItem('@mizan_bot_seen_msgs_v2');
+  await A.removeItem('@mizan_bot_seen_msgs');
+  console.log('[CLEAR] seen cleared');
+}

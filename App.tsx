@@ -1,4 +1,4 @@
-import { saveAuthCache, tryOfflineLogin, saveOfflineSession, getOfflineSession, clearOfflineSession } from './lib.auth.offline';
+﻿import { saveAuthCache, tryOfflineLogin, saveOfflineSession, getOfflineSession, clearOfflineSession } from './lib.auth.offline';
 import { buildMizanInvoiceHtml } from './lib.invoice.template';
 import { __clearSeen } from "./lib.storage";
 import { startGlobalBotWorker } from './lib.bot.worker';
@@ -71,7 +71,7 @@ import DateField from './lib.datefield';
 
 
 
-import {              supabase, fmt, parseNum, toFaNum, pad2, setCalType, loadCalType, saveCalType, CalType, toStorageDate, displayDate, displayDateOnly, jalaliDisplay, g2j, j2g, g2h, h2g, BANKS, SHIPPINGS, DASH_RANGE_LABELS, getProducts, createProduct, updateProduct, deleteProduct, lookupCustomerByPhone, generateCustomerCode, generateInvoiceNumber, createSale, getSalesGrouped, getUnpaidInvoices, searchAllInvoices, getInvoiceDetail, lookupSupplierByName, lookupCodeByName, createPurchase, getPurchasesGrouped, getDashboardStats, getInventory, getSettings, updateSettings, loadMode, getMode, deleteSaleFromQueue, deletePurchaseFromQueue, updateInvoiceInQueue, Product, SaleItem, PurchaseItem, Settings, getInventoryByModel, getStockAdjustments, createStockAdjustment, deleteStockAdjustment, getSalesRowsForReport, getPurchasesRowsForReport, getParties, createParty, updateParty, deleteParty, lookupPartyByName, suggestPartyCode, suggestProductCode, getPartners, createPartner, updatePartner, deletePartner, getPartnerBankAccounts, createPartnerBankAccount, deletePartnerBankAccount, getPartnerTransactions, createPartnerTransaction, deletePartnerTransaction, getBanks, createBank, deleteBank, getShippings, createShipping, deleteShipping, lookupPayerUniversal, updateSale, updatePurchase, createPartnerAutoTx, findPartnerByNameOrCode, isBusinessLocked, deleteSale, deletePurchase, createSalesReturn, createPurchaseReturn, getSalesReturns, getPurchaseReturns, deleteSalesReturn, deletePurchaseReturn, updateSalesReturn, updatePurchaseReturn , clearInventoryCache } from './lib.offline';
+import {              supabase, fmt, parseNum, toFaNum, pad2, setCalType, loadCalType, saveCalType, CalType, toStorageDate, displayDate, displayDateOnly, jalaliDisplay, g2j, j2g, g2h, h2g, BANKS, SHIPPINGS, DASH_RANGE_LABELS, getProducts, createProduct, updateProduct, deleteProduct, lookupCustomerByPhone, generateCustomerCode, generateInvoiceNumber, createSale, getSalesGrouped, getUnpaidInvoices, searchAllInvoices, getInvoiceDetail, lookupSupplierByName, lookupCodeByName, createPurchase, getPurchasesGrouped, getDashboardStats, getInventory, getSettings, updateSettings, loadMode, getMode, deleteSaleFromQueue, deletePurchaseFromQueue, updateInvoiceInQueue, Product, SaleItem, PurchaseItem, Settings, getInventoryByModel, getStockAdjustments, createStockAdjustment, deleteStockAdjustment, getSalesRowsForReport, getPurchasesRowsForReport, getParties, createParty, updateParty, deleteParty, lookupPartyByName, suggestPartyCode, suggestProductCode, getPartners, createPartner, updatePartner, deletePartner, getPartnerBankAccounts, createPartnerBankAccount, deletePartnerBankAccount, getPartnerTransactions, createPartnerTransaction, deletePartnerTransaction, getBanks, createBank, deleteBank, getShippings, createShipping, deleteShipping, lookupPayerUniversal, updateSale, updatePurchase, createPartnerAutoTx, findPartnerByNameOrCode, isBusinessLocked, deleteSale, deletePurchase, createSalesReturn, createPurchaseReturn, getSalesReturns, getPurchaseReturns, deleteSalesReturn, deletePurchaseReturn, updateSalesReturn, updatePurchaseReturn , clearInventoryCache, cleanupDeletedInvoicesLocal } from './lib.offline';
 import { resolvePartyForInvoice } from './lib.partyIdentity';
 
 import { getCalType, parseDateAny, toStorageDateFull , getPackForCodeGlobal, packMapRef, refreshPackMap } from './lib';;
@@ -94,7 +94,7 @@ import SettingsAssistant from './SettingsAssistant';
 import AssistantHome from './AssistantHome';
 import SupportSection from './SupportSection';
 import RecoveryPanel from './RecoveryPanel';
-import { syncByDestination } from './lib.sheets';
+import { syncByDestination, startAutoSync, stopAutoSync } from './lib.sheets';
 
 import { buildStandardHtml, shareHtmlAsPdf, printHtml, exportExcel, numToWords, currencyLabel, mizanSignaturesHtml, mizanComputerNoteHtml } from './lib.share';
 
@@ -277,6 +277,18 @@ async function getCustomerPreviousBalance(customerCode: string, currentInvoiceNu
   try {
 
     const AsyncStorage = Storage;
+    const _tombRaw = await AsyncStorage.getItem('@mizan_tombstones');
+    const _tombArr = _tombRaw ? JSON.parse(_tombRaw) : [];
+    const _deadSalesTomb = new Set<string>(
+      (_tombArr || [])
+        .filter((t: any) => String(t.table || '') === 'sales')
+        .map((t: any) => String(t.key || '').trim())
+    );
+    const _qRaw = await AsyncStorage.getItem('@mizan_queue');
+    const _qArr = _qRaw ? JSON.parse(_qRaw) : [];
+    for (const _it of _qArr || []) {
+      if (_it.op === 'deleteSale') _deadSalesTomb.add(String(_it.payload || '').trim());
+    }
 
 
 
@@ -304,6 +316,7 @@ async function getCustomerPreviousBalance(customerCode: string, currentInvoiceNu
         const local = JSON.parse(raw);
 
         allSales = local.filter((s: any) => s.customer_code === customerCode);
+        allSales = allSales.filter((s: any) => !_deadSalesTomb.has(String(s.invoice_number || "").trim()));
 
       }
 
@@ -729,13 +742,81 @@ const dash = {
 refreshPackMap();
 
 
+
+  
+
+
+// 🛡️ هوک تأخیر هوشمند برای جستجو (جلوگیری از لگ تایپ)
+const useDebouncedValue = (value: string, delay: number) => {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+  useEffect(() => {
+    const handler = setTimeout(() => setDebouncedValue(value), delay);
+    return () => clearTimeout(handler);
+  }, [value, delay]);
+  return debouncedValue;
+};
+
 export default function App() {
 
   // 🔐 حالت بازیابی رمز
 
+  const [shouldBlurAfterAction, setShouldBlurAfterAction] = useState(false);
   const [isRecoveryMode, setIsRecoveryMode] = useState(false);
 
 
+
+  
+  // 🛡️ FIX: رفع outline زرد در Electron
+  
+  // 🛡️ FIX: رفع focus trap در Electron با Custom Event
+  
+  // 🛡️ FIX: blur بعد از re-render (فقط در Electron)
+  useEffect(() => {
+    if (shouldBlurAfterAction && typeof document !== 'undefined' && navigator.userAgent.toLowerCase().includes('electron')) {
+      setTimeout(() => {
+        if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+          document.activeElement.blur();
+        }
+        setShouldBlurAfterAction(false);
+      }, 100);
+    }
+  }, [shouldBlurAfterAction]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && navigator.userAgent.toLowerCase().includes('electron')) {
+      const handleBlurAfterAction = () => {
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+              document.activeElement.blur();
+            }
+          }, 150);
+        });
+      };
+      
+      document.addEventListener('mizan:blur-after-action', handleBlurAfterAction);
+      return () => document.removeEventListener('mizan:blur-after-action', handleBlurAfterAction);
+    }
+    // __AUTO_SYNC_START__: فعال‌سازی سینک خودکار هر ۱۵ ثانیه
+  try { startAutoSync(15000); } catch {}
+  return () => { try { stopAutoSync(); } catch {} };
+}, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && navigator.userAgent.toLowerCase().includes('electron')) {
+      const style = document.createElement('style');
+      style.textContent = `
+        input:focus, textarea:focus, select:focus {
+          outline: 2px solid #7c3aed !important;
+          outline-offset: 2px;
+        }
+        *:focus {
+          outline: 2px solid #7c3aed !important;
+        }
+      `;
+      document.head.appendChild(style);
+    }
+  }, []);
 
   useEffect(() => {
     // استارت خودکار ربات در پس‌زمینه به محض باز شدن اپ
@@ -1375,6 +1456,7 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
   const [curLang, setCurLang] = useState(getLang());
 
   const [tab, setTab] = useState('dashboard');
+  const [syncTick, setSyncTick] = useState(0);
   const [supportOpenTicketId, setSupportOpenTicketId] = useState<string>('');
   const [supportUnread, setSupportUnread] = useState(0);
   const [ledgerOpen, setLedgerOpen] = useState(false);
@@ -1387,7 +1469,13 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
 
 
 
+  
   useEffect(() => {
+    const _h = () => setSyncTick(v => v + 1);
+    if (typeof window !== 'undefined') window.addEventListener('mizan:sync-refresh', _h);
+    return () => { if (typeof window !== 'undefined') window.removeEventListener('mizan:sync-refresh', _h); };
+  }, []);
+useEffect(() => {
     (globalThis as any).__nav = { setTab };
     console.warn('NAV_BRIDGE_READY');
   }, []);
@@ -2025,7 +2113,7 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
 
       )}
 
-      <View key={`tab-${tab}-${langTick || 0}`} style={{ flex: 1 }}>
+      <View key={`tab-${tab}-${langTick || 0}-${syncTick}`} style={{ flex: 1 }}>
 
       {tab === 'dashboard' && <DashboardScreen onLedgerOpenChange={setLedgerOpen} lang={curLang === 'ps' ? 'ps' : 'fa'} onOpen={(n: any) => { const k = String(n.key); if (k.includes(':')) { const [tabKey, sub] = k.split(':'); requestTab(tabKey); setTimeout(() => { try { (globalThis as any).__exchangeSetSub?.(sub); } catch {} }, 200); } else { requestTab(k); } }} />}
 
@@ -2553,7 +2641,7 @@ function DigitalDashboard({ refreshKey, settings }: any) {
 
   const [stats, setStats] = useState<any>(null);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
 
 
@@ -2845,7 +2933,7 @@ function SalesScreen({ showToast }: any) {
 
   const loadProds = async () => { try { setProds(await getProducts()); } catch {} };
 
-  const load = async () => { setLoading(true); try { setList(await getSalesGrouped()); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
+  const load = async () => { /* SKIP setLoading(true) */; try { setList(await getSalesGrouped()); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
 
   useEffect(() => { load(); loadProds(); }, []);
 
@@ -2883,7 +2971,7 @@ function SalesScreen({ showToast }: any) {
 
   const updItem = (i: number, f: string, v: any) => { const n = [...items]; (n[i] as any)[f] = v; setItems(n); };
 
-  const delItem = (i: number) => setItems(items.filter((_, idx) => idx !== i));
+  const delItem = (i: number) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} setItems(items.filter((_, idx) => idx !== i)); };
 
   const setModel = (i: number, v: string) => { const n = [...items]; n[i].modelName = v; const p = prods.find((x) => x.name === v); if (p) { n[i].modelCode = p.code || ''; n[i].priceUnit = p.price || 0; n[i].pack_size = Number(p.pack_size) || 0; n[i].uom_label = p.uom_label || ''; n[i].base_unit = p.base_unit || ''; n[i].pack_unit = p.pack_unit || ''; n[i].pack_size = Number(p.pack_size) || 0; n[i].uom_label = p.uom_label || ''; n[i].shelf = p.shelf || ''; n[i].entered_unit = 'base'; n[i].entered_qty = n[i].quantity || 0; if (p.shipping_name && !shipping) setShipping(p.shipping_name); } setItems(n); };
 
@@ -3095,7 +3183,7 @@ function SalesScreen({ showToast }: any) {
 
 
 
-  const remove = async (inv: string) => {
+  const remove = async (inv: string) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
 
     const ok = await confirmMsg('پنهان کردن', `فاکتور ${inv} از لیست پنهان شود؟\n\n(در دیتابیس باقی می‌ماند)`);
 
@@ -4260,7 +4348,7 @@ function PurchaseScreen({ showToast }: any) {
 
   useEffect(() => { getSettings().then(setSettings).catch(() => {}); }, []);
 
-  const load = async () => { setLoading(true); try { setList(await getPurchasesGrouped()); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
+  const load = async () => { /* SKIP setLoading(true) */; try { setList(await getPurchasesGrouped()); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
 
   const loadProds = async () => { try { setProds(await getProducts()); } catch {} };
 
@@ -4276,7 +4364,7 @@ function PurchaseScreen({ showToast }: any) {
 
   const updItem = (i: number, f: string, v: any) => { const n = [...items]; (n[i] as any)[f] = v; setItems(n); };
 
-  const delItem = (i: number) => setItems(items.filter((_, idx) => idx !== i));
+  const delItem = (i: number) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} setItems(items.filter((_, idx) => idx !== i)); };
 
   const setModel = (i: number, v: string) => {
 
@@ -4308,7 +4396,7 @@ function PurchaseScreen({ showToast }: any) {
 
   };
 
-    const remove = async (inv: string) => {
+    const remove = async (inv: string) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
 
     const ok = await confirmMsg('پنهان کردن', `فاکتور ${inv} از لیست پنهان شود؟\n\n(در دیتابیس باقی می‌ماند)`);
 
@@ -4806,7 +4894,7 @@ function PrintScreen({ showToast }: any) {
 
     if (!code.trim()) return showToast('کد را وارد کن', true);
 
-    setLoading(true);
+    /* SKIP setLoading(true) */;
 
     try {
 
@@ -5627,7 +5715,7 @@ function ProfitScreen({ showToast, settings }: any) {
 
   const [models, setModels] = useState<any[]>([]);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   const [stats, setStats] = useState<any>(null);
 
@@ -5635,7 +5723,7 @@ function ProfitScreen({ showToast, settings }: any) {
 
   const load = async () => {
 
-    setLoading(true);
+    /* SKIP setLoading(true) */;
 
     try { const d = await getDashboardStats(settings?.dashboard_range || 'month', settings?.dashboard_filter || 'both'); setModels(d.models); setStats(d); }
 
@@ -5908,6 +5996,27 @@ const INV_FLATLIST_STYLE = { height: 600 };
 const invKeyExtractor = (m: any, idx: number) => String(m.code || m.id || idx);
 
 function InventoryScreen({ showToast }: any) {
+  useEffect(() => {
+    (async () => {
+      try {
+        const Storage = require('./lib.storage').default || require('./lib.storage');
+        const flag = await Storage.getItem('@mizan_deleted_invoices_cleaned_v2');
+        if (flag !== '1') {
+          const r = await cleanupDeletedInvoicesLocal();
+          await Storage.setItem('@mizan_deleted_invoices_cleaned_v2', '1');
+          if (r?.removed) console.log('cleanup removed invoices:', r.removed);
+        }
+      } catch {}
+      load();
+    })();
+  }, []);
+  useEffect(() => {
+    const _h = () => { load(); };
+    if (typeof window !== 'undefined') window.addEventListener('mizan:inventory-refresh', _h);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('mizan:inventory-refresh', _h);
+    };
+  }, []);
 
   const [list, setList] = useState<any[]>([]);
 
@@ -5915,7 +6024,7 @@ function InventoryScreen({ showToast }: any) {
 
   const [thresholdInput, setThresholdInput] = useState('5');
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   const [q, setQ] = useState('');
 
@@ -6257,7 +6366,7 @@ function InventoryScreen({ showToast }: any) {
 
 
   
-  const editAdj = (r: any) => {
+  const editAdj = (r: any) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
     setEditingAdjId(r.local_id || r.id);
     setAdjForm({
       type: (Number(r.adjustment) || 0) > 0 ? 'in' : 'out',
@@ -6269,7 +6378,7 @@ function InventoryScreen({ showToast }: any) {
     });
   };
 
-  const deleteAdj = async (id: string) => {
+  const deleteAdj = async (id: string) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
     if (!(await confirmMsg('حذف تعدیل', 'آیا از حذف این تعدیل مطمئن هستید؟'))) return;
     try {
       await deleteStockAdjustment(id);
@@ -6363,7 +6472,7 @@ function InventoryScreen({ showToast }: any) {
 
   const load = async () => {
 
-    setLoading(true);
+    /* SKIP setLoading(true) */;
 
     try { const d = await getInventory(); setList(d.list); setStats(d.stats); setThresholdInput(String(d.threshold)); }
 
@@ -7248,7 +7357,7 @@ function UnpaidSection({ showToast }: any) {
 
 
 
-  const load = async () => { setLoading(true); try { setList(await getUnpaidInvoices()); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
+  const load = async () => { /* SKIP setLoading(true) */; try { setList(await getUnpaidInvoices()); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
 
   useEffect(() => { load(); }, []);
 
@@ -7510,7 +7619,7 @@ const inv = await generateInvoiceNumber();
   };
 
 
-
+const __invDisc = Number((editing as any)?.invoiceDiscount) || 0;
   return (
 
     <View>
@@ -7537,18 +7646,18 @@ const inv = await generateInvoiceNumber();
 
 
 
-      <EL text="{t('📦 اقلام')}" style={s.secT} />
-
-
+           <EL text="{t('📦 اقلام')}" style={s.secT} />
 
       {items.map((it, i) => {
 
         const lt = ((Number(it.quantity) || 0) * (Number(it.priceUnit) || 0)) - ((Number(it.quantity) || 0) * (Number(it.discount) || 0));
 
+        // ✅ تعریف سهم این ردیف از تخفیف کل فاکتور (بدون دست زدن به منطق تخفیف)
+        const __share = grandTotal > 0 ? lt / grandTotal : 0;
+
         const lb = Math.max(0, lt - (Number(it.payment) || 0) - (__invDisc * __share));
 
         return (
-
           <View key={i} style={[s.itemCard, { backgroundColor: C.card, borderColor: C.border }]}>
 
             <View style={[s.itemHeader, { backgroundColor: C.cardAlt }]}>
@@ -7712,12 +7821,13 @@ function SearchSection({ showToast, onReturnSaved }: any) {
   const [prods, setProds] = useState<Product[]>([]);
 
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
 
   const [filter, setFilter] = useState('all');
 
   const [statusFilter, setStatusFilter] = useState('all');
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   const [editing, setEditing] = useState<any>(null);
 
@@ -7755,15 +7865,17 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
 
 
-  const load = async () => { setLoading(true); try { setList(await searchAllInvoices('')); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
+  const load = async () => { /* SKIP setLoading(true) */; try { setList(await searchAllInvoices('')); } catch (e: any) { showToast(e.message, true); } finally { setLoading(false); } };
 
   const loadProds = async () => { try { setProds(await getProducts()); } catch {} };
 
   const enrichedList = useMemo(() => {
     if (!partiesList || !partiesList.length) return list;
+    // ساخت Map برای جستجوی O(1) به جای O(n)
+    const partiesMap = new Map(partiesList.map((p: any) => [String(p.code), p]));
     return list.map((r: any) => {
-      const code = r.customer_code || r.supplier_code || r.customerCode || r.supplierCode || '';
-      const p = partiesList.find((x: any) => String(x.code) === String(code));
+      const code = String(r.customer_code || r.supplier_code || r.customerCode || r.supplierCode || '');
+      const p = partiesMap.get(code);
       if (p) {
         return { ...r, name: p.name || r.name, phone: p.phone || r.phone };
       }
@@ -7776,29 +7888,29 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
 
 
-  const filtered = enrichedList.filter((r) => {
+    // 🛡️ بهینه‌سازی سرعت: استفاده از Debounce و useMemo
+  const debouncedQ = useDebouncedValue(q, 300); // 300ms تأخیر پس از توقف تایپ
 
-    if (filter !== 'all' && r.type !== filter) return false;
-
-    const balance = (r.total || 0) - (r.paid || 0);
-
-    let st = 'unpaid';
-
-    if (r.paid >= r.total && r.total > 0) st = 'paid';
-
-    else if (r.paid > 0) st = 'partial';
-
-    if (statusFilter !== 'all' && st !== statusFilter) return false;
-
-    if (q) { const h = `${r.invoice} ${r.name || ''} ${r.phone || ''}`.toLowerCase(); if (!h.includes(q.toLowerCase())) return false; }
-
-    return true;
-
-  });
-
+  const filtered = useMemo(() => {
+    const qLower = debouncedQ.toLowerCase();
+    return enrichedList.filter((r) => {
+      if (filter !== 'all' && r.type !== filter) return false;
+      let st = 'unpaid';
+      if (r.paid >= r.total && r.total > 0) st = 'paid';
+      else if (r.paid > 0) st = 'partial';
+      if (statusFilter !== 'all' && st !== statusFilter) return false;
+      
+      if (qLower) {
+        const h = `${r.invoice} ${r.name || ''} ${r.phone || ''}`.toLowerCase();
+        if (!h.includes(qLower)) return false;
+      }
+      return true;
+    });
+  }, [enrichedList, filter, statusFilter, debouncedQ]);
 
 
-  const openEdit = async (inv: string, type: string) => {
+
+  const openEdit = async (inv: string, type: string) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
 
     try {
 
@@ -7870,7 +7982,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
 
 
-  const delRow = (i: number) => { const n = [...editRows]; n[i]._deleted = !n[i]._deleted; setEditRows(n); setDirty(true); };
+  const delRow = (i: number) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {}  const n = [...editRows]; n[i]._deleted = !n[i]._deleted; setEditRows(n); setDirty(true); };
 
   const addRow = () => { setEditRows([...editRows, { rowId: null, modelCode: '', modelName: '', quantity: 0, priceUnit: 0, payment: 0, description: '', depositDate: toStorageDateFull(new Date()), bankName: '', accountHolder: '', accountHolderCode: '', shipping: '', base_unit: '', pack_unit: '', pack_size: 0, entered_unit: 'base', entered_qty: 0, _deleted: false, _new: true, discount: 0, discountEnabled: false, discount_base_unit: 0, discount_pack_unit: 0}]); setDirty(true); };
 
@@ -7961,7 +8073,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
         const ok = await updateInvoiceInQueue(editing.invoice, editing.type, editRows, _metaQ);
         if (ok) {
           alertMsg('✅ موفق', 'تغییرات روی فاکتور آفلاین ذخیره شد');
-          setEditing(null); setEditRows([]); setDirty(false); load();
+          setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setEditRows([]); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setDirty(false); load(); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); }
           return;
         }
         const metaFallback: any = editing.type === 'sales'
@@ -7973,7 +8085,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
           await updatePurchase({ invoiceNumber: editing.invoice, rows: editRows, meta: metaFallback });
         }
         alertMsg('✅ موفق', 'تغییرات ذخیره شد');
-        setEditing(null); setEditRows([]); setDirty(false); load();
+        setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setEditRows([]); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setDirty(false); load(); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); }
         return;
       }
 
@@ -8004,7 +8116,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
       alertMsg('✅ موفق', 'تغییرات ذخیره شد');
 
-      setEditing(null); setEditRows([]); setDirty(false); load();
+      setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setEditRows([]); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setDirty(false); load(); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); }
 
     } catch (e: any) { alertMsg('❌ خطا', e?.message || String(e)); }
     finally { savingRef.current = false; setSaving(false); }
@@ -8013,7 +8125,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
 
 
-  const remove = async (inv: string, type: string) => {
+  const remove = async (inv: string, type: string) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
     const ok = await confirmMsg('حذف', 'فاکتور ' + inv + ' حذف شود؟');
     if (!ok) return;
     try {
@@ -8141,7 +8253,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
       prods={prods}
       invoice={showInvoice}
       onBack={() => { setShowInvoice(null); load(); }}
-      onNew={() => { setShowInvoice(null); setEditing(null); setEditRows([]); setDirty(false); }}
+      onNew={() => { setShowInvoice(null); setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setEditRows([]); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setDirty(false); }}
       showToast={showToast}
     /></View>
   );
@@ -8153,7 +8265,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
         <View style={[s.mgrHead, { backgroundColor: '#c0392b' }]}>
 
-          <TouchableOpacity onPress={async () => { if (dirty) { const ok = await confirmMsg('خروج', 'تغییرات ذخیره نشده — خارج شوی؟'); if (!ok) return; } setEditing(null); setEditRows([]); setDirty(false); }}>
+          <TouchableOpacity onPress={async () => { if (dirty) { const ok = await confirmMsg('خروج', 'تغییرات ذخیره نشده — خارج شوی؟'); if (!ok) return; } setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setEditRows([]); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setDirty(false); }}>
 
             <EL textKey="← بازگشت" style={{ color: '#fff', fontSize: 16 }} />
 
@@ -8373,7 +8485,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
 
-          <TouchableOpacity style={[s.btn, { flex: 1, backgroundColor: '#64748b' }]} onPress={() => { setEditing(null); setEditRows([]); }}><Text style={s.btnTxt}>{t('↩️ برگشت')}</Text></TouchableOpacity>
+          <TouchableOpacity style={[s.btn, { flex: 1, backgroundColor: '#64748b' }]} onPress={() => { setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } setEditRows([]); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } }}><Text style={s.btnTxt}>{t('↩️ برگشت')}</Text></TouchableOpacity>
 
           <TouchableOpacity style={[s.btn, { flex: 1, backgroundColor: '#8e44ad' }]} onPress={previewInvoice}><Text style={s.btnTxt}>{t('🖨️ صدور مجدد')}</Text></TouchableOpacity>
           <TouchableOpacity style={[s.btn, { flex: 2, backgroundColor: '#059669' }]} onPress={save} disabled={saving}><Text style={s.btnTxt}>{t('💾 ذخیره')}</Text></TouchableOpacity>
@@ -8428,90 +8540,65 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
 
 
-      {/* جدول ۱۲ ستونه */}
-
-      <ScrollView horizontal showsHorizontalScrollIndicator>
-
-        <View>
-
-          <View style={[s.tblHeader, { flexDirection: 'row-reverse' }]}>
-
+      {/* جدول ۱۲ ستونه بهینه‌شده با FlatList (سرعت نور) */}
+      <View style={{ marginTop: 10, flex: 1 }}>
+        {/* هدر ثابت */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={[s.tblHeader, { flexDirection: 'row-reverse', minWidth: 1300 }]}>
             <Text style={[s.thCell, { width: 40, fontSize: 12, fontWeight: 'bold' }]}>#</Text>
-
             <EL textKey="فاکتور" style={[s.thCell, { width: 150 }]} />
-
             <EL textKey="نوع" style={[s.thCell, { width: 100 }]} />
-
             <EL textKey="نام" style={[s.thCell, { width: 150 }]} />
-
             <EL textKey="تلفن" style={[s.thCell, { width: 120 }]} />
-
             <EL textKey="تاریخ" style={[s.thCell, { width: 130 }]} />
-
             <EL textKey="ردیف" style={[s.thCell, { width: 70 }]} />
-
             <EL textKey="مبلغ" style={[s.thCell, { width: 130 }]} />
-
             <EL textKey="پرداخت" style={[s.thCell, { width: 130 }]} />
-
             <EL textKey="مانده" style={[s.thCell, { width: 130 }]} />
-
             <EL textKey="وضعیت" style={[s.thCell, { width: 130 }]} />
-
             <EL textKey="عملیات" style={[s.thCell, { width: 120 }]} />
-
           </View>
+        </ScrollView>
 
-          {loading ? <ActivityIndicator color="#d4af37" style={{ marginTop: 20 }} /> : filtered.slice(0, 200).map((r: any, i: number) => (
-
-            <View key={i} style={[s.tblRow, { flexDirection: 'row-reverse' }, i % 2 === 0 && { backgroundColor: C.cardAlt }]}>
-
-              <Text style={[s.tdCell, { width: 40, fontSize: 12, color: '#d4af37', fontWeight: 'bold' }]}>{i + 1}</Text>
-
-              <Text style={[s.tdCell, { width: 150, fontSize: 12, color: '#1e3a5f', fontWeight: 'bold', fontSize: 12 }]}>{r.invoice}</Text>
-
-              <View style={[s.tdCell, { width: 100, alignItems: 'center' }]}>
-
-                <Text style={{ backgroundColor: r.type === 'purchases' ? '#fce7f3' : '#dbeafe', color: r.type === 'purchases' ? '#9d174d' : '#1e40af', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, fontSize: 10, fontWeight: 'bold' }}>{typeLabel(r.type)}</Text>
-
-              </View>
-
-              <Text style={[s.tdCell, { width: 150, fontSize: 12, color: C.text, textAlign: 'right' }]} numberOfLines={1}>{r.name || '—'}</Text>
-
-              <Text style={[s.tdCell, { width: 120, fontSize: 12, color: C.textMut, fontSize: 11 }]}>{r.phone || '—'}</Text>
-
-              <Text style={[s.tdCell, { width: 130, fontSize: 12, color: C.text, fontSize: 11 }]}>{displayDateOnly(r.date)}</Text>
-
-              <Text style={[s.tdCell, { width: 70, fontSize: 12, color: C.text }]}>{toFaNum(r.rowCount || r.items?.length || 0)}</Text>
-
-              <Text style={[s.tdCell, { width: 130, fontSize: 12, color: '#00ff88', fontWeight: 'bold' }]}>{fmt(r.total)}</Text>
-
-              <Text style={[s.tdCell, { width: 130, fontSize: 12, color: '#059669', fontWeight: 'bold' }]}>{fmt(r.paid)}</Text>
-
-              <Text style={[s.tdCell, { width: 130, fontSize: 12, color: r.total - r.paid > 0 ? '#dc2626' : '#059669', fontWeight: 'bold' }]}>{fmt(r.total - r.paid)}</Text>
-
-              <View style={[s.tdCell, { width: 130, alignItems: 'center' }]}>
-
-                <Text style={{ backgroundColor: statusColorFn(r.total, r.paid) + '20', color: statusColorFn(r.total, r.paid), paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, fontSize: 10, fontWeight: 'bold' }}>{statusLabel(r.total, r.paid)}</Text>
-
-              </View>
-
-              <View style={[s.tdCell, { width: 120, flexDirection: 'row', gap: 4, justifyContent: 'center' }]}>
-
-                <TouchableOpacity onPress={() => openEdit(r.invoice, r.type)} style={{ backgroundColor: '#dbeafe', padding: 6, borderRadius: 6 }}><Text style={{ fontSize: 12 }}>✏️</Text></TouchableOpacity>
-
-                <TouchableOpacity onPress={() => remove(r.invoice, r.type)} style={{ backgroundColor: '#fee2e2', padding: 6, borderRadius: 6 }}><Text style={{ fontSize: 12 }}>🗑</Text></TouchableOpacity>
-                <TouchableOpacity onPress={() => openReturn(r.invoice, r.type)} style={{ backgroundColor: '#ede9fe', padding: 6, borderRadius: 6 }}><Text style={{ fontSize: 12 }}>↩️</Text></TouchableOpacity>
-
-              </View>
-
-            </View>
-
-          ))}
-
-        </View>
-
-      </ScrollView>
+        {/* بدنه لیست با FlatList */}
+        {loading ? (
+          <ActivityIndicator color="#d4af37" style={{ marginTop: 20 }} />
+        ) : (
+          <FlatList
+            data={filtered}
+            keyExtractor={(item, index) => `${item.invoice}-${index}`}
+            windowSize={5}
+            initialNumToRender={15}
+            maxToRenderPerBatch={10}
+            updateCellsBatchingPeriod={50}
+            removeClippedSubviews={true}
+            renderItem={({ item: r, index: i }) => (
+              <View style={[s.tblRow, { flexDirection: 'row-reverse', minWidth: 1300 }, i % 2 === 0 && { backgroundColor: C.cardAlt }]}>
+                  <Text style={[s.tdCell, { width: 40, fontSize: 12, color: '#d4af37', fontWeight: 'bold' }]}>{i + 1}</Text>
+                  <Text style={[s.tdCell, { width: 150, fontSize: 12, color: '#1e3a5f', fontWeight: 'bold' }]}>{r.invoice}</Text>
+                  <View style={[s.tdCell, { width: 100, alignItems: 'center' }]}>
+                    <Text style={{ backgroundColor: r.type === 'purchases' ? '#fce7f3' : '#dbeafe', color: r.type === 'purchases' ? '#9d174d' : '#1e40af', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, fontSize: 10, fontWeight: 'bold' }}>{typeLabel(r.type)}</Text>
+                  </View>
+                  <Text style={[s.tdCell, { width: 150, fontSize: 12, color: C.text, textAlign: 'right' }]} numberOfLines={1}>{r.name || '—'}</Text>
+                  <Text style={[s.tdCell, { width: 120, fontSize: 12, color: C.textMut, fontSize: 11 }]}>{r.phone || '—'}</Text>
+                  <Text style={[s.tdCell, { width: 130, fontSize: 12, color: C.text, fontSize: 11 }]}>{displayDateOnly(r.date)}</Text>
+                  <Text style={[s.tdCell, { width: 70, fontSize: 12, color: C.text }]}>{toFaNum(r.rowCount || r.items?.length || 0)}</Text>
+                  <Text style={[s.tdCell, { width: 130, fontSize: 12, color: '#00ff88', fontWeight: 'bold' }]}>{fmt(r.total)}</Text>
+                  <Text style={[s.tdCell, { width: 130, fontSize: 12, color: '#059669', fontWeight: 'bold' }]}>{fmt(r.paid)}</Text>
+                  <Text style={[s.tdCell, { width: 130, fontSize: 12, color: r.total - r.paid > 0 ? '#dc2626' : '#059669', fontWeight: 'bold' }]}>{fmt(r.total - r.paid)}</Text>
+                  <View style={[s.tdCell, { width: 130, alignItems: 'center' }]}>
+                    <Text style={{ backgroundColor: statusColorFn(r.total, r.paid) + '20', color: statusColorFn(r.total, r.paid), paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, fontSize: 10, fontWeight: 'bold' }}>{statusLabel(r.total, r.paid)}</Text>
+                  </View>
+                  <View style={[s.tdCell, { width: 120, flexDirection: 'row', gap: 4, justifyContent: 'center' }]}>
+                    <TouchableOpacity onPress={() => openEdit(r.invoice, r.type)} style={{ backgroundColor: '#dbeafe', padding: 6, borderRadius: 6 }}><Text style={{ fontSize: 12 }}>✏️</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => remove(r.invoice, r.type)} style={{ backgroundColor: '#fee2e2', padding: 6, borderRadius: 6 }}><Text style={{ fontSize: 12 }}>🗑</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => openReturn(r.invoice, r.type)} style={{ backgroundColor: '#ede9fe', padding: 6, borderRadius: 6 }}><Text style={{ fontSize: 12 }}>↩️</Text></TouchableOpacity>
+                  </View>
+                </View>
+            )}
+          />
+        )}
+      </View>
 
             <Modal visible={returnModalOpen} transparent animationType="slide" onRequestClose={() => setReturnModalOpen(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 16 }}>
@@ -8648,7 +8735,7 @@ function ReturnsSection({ type, showToast }: { type: 'sales' | 'purchase'; showT
   const [editSaving, setEditSaving] = useState(false);
 
   const load = async () => {
-    setLoading(true);
+    /* SKIP setLoading(true) */;
     try {
       const data = type === 'sales' ? await getSalesReturns() : await getPurchaseReturns();
       setList(Array.isArray(data) ? data : []);
@@ -8946,7 +9033,7 @@ function ReportsSection({ showToast }: any) {
 
   const load = async () => {
 
-    setLoading(true);
+    /* SKIP setLoading(true) */;
 
     try {
 
@@ -9765,12 +9852,12 @@ function SettingsSection({ showToast, settings, setSettings, reload }: any) {
 function PartiesSection({ showToast }: any) {
   const [list, setList] = useState<any[]>([]);
   const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [drafts, setDrafts] = useState<any[]>([]);
 
   const load = async () => {
-    setLoading(true);
+    /* SKIP setLoading(true) */;
     try {
       const data = await getParties();
       const sorted = [...(data || [])].sort((a: any, b: any) => {
@@ -9870,12 +9957,12 @@ function PartiesSection({ showToast }: any) {
       if (editing.id || editing.local_id) await updateParty(editing.local_id || editing.id, payload);
       else await createParty(payload);
       showToast('✅ طرف‌حساب ذخیره شد');
-      setEditing(null);
+      setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); }
       load();
     } catch (e: any) { showToast(e?.message || String(e), true); }
   };
 
-  const remove = async (p: any) => {
+  const remove = async (p: any) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
     const ok = await confirmMsg('حذف طرف‌حساب', '«' + (p.name || '') + '» حذف شود؟');
     if (!ok) return;
     try { await deleteParty(p.local_id || p.id); load(); showToast('✅ حذف شد'); }
@@ -10092,7 +10179,7 @@ function PartnersSection({ showToast }: any) {
 
   const [list, setList] = useState<any[]>([]);
   const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [drafts, setDrafts] = useState<any[]>([]);
   const [bankPartner, setBankPartner] = useState<any>(null);
@@ -10112,7 +10199,7 @@ function PartnersSection({ showToast }: any) {
   });
 
   const load = async () => {
-    setLoading(true);
+    /* SKIP setLoading(true) */;
     try {
       const data = await getPartners();
       const sorted = [...(data || [])].sort((a: any, b: any) => String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true }));
@@ -10156,12 +10243,12 @@ function PartnersSection({ showToast }: any) {
       if (editing.id || editing.local_id) await updatePartner(editing.local_id || editing.id, payload);
       else await createPartner(payload);
       showToast('✅ شریک ذخیره شد');
-      setEditing(null);
+      setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); }
       load();
     } catch (e: any) { showToast(e?.message || String(e), true); }
   };
 
-  const remove = async (p: any) => {
+  const remove = async (p: any) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
     const ok = await confirmMsg('حذف شریک', '«' + (p.name || '') + '» حذف شود؟');
     if (!ok) return;
     try { await deletePartner(p.local_id || p.id); load(); showToast('✅ حذف شد'); }
@@ -10573,12 +10660,12 @@ function PartnersSection({ showToast }: any) {
 function BanksSection({ showToast }: any) {
   const [list, setList] = useState<any[]>([]);
   const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [drafts, setDrafts] = useState<any[]>([]);
 
   const load = async () => {
-    setLoading(true);
+    /* SKIP setLoading(true) */;
     try { setList(await getBanks()); } catch {}
     finally { setLoading(false); }
   };
@@ -10595,11 +10682,11 @@ function BanksSection({ showToast }: any) {
       const payload = { ...editing }; delete payload.id;
       if (editing.id || editing.local_id) await updateBank(editing.local_id || editing.id, payload);
       else await createBank(payload);
-      showToast('✅ بانک ذخیره شد'); setEditing(null); load();
+      showToast('✅ بانک ذخیره شد'); setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } load();
     } catch (e: any) { showToast(e?.message || String(e), true); }
   };
 
-  const remove = async (p: any) => {
+  const remove = async (p: any) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
     const ok = await confirmMsg('حذف بانک', '«' + (p.name || '') + '» حذف شود؟');
     if (!ok) return;
     try { await deleteBank(p.local_id || p.id); load(); showToast('✅ حذف شد'); }
@@ -10684,12 +10771,12 @@ function BanksSection({ showToast }: any) {
 function ShippingsSection({ showToast }: any) {
   const [list, setList] = useState<any[]>([]);
   const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [drafts, setDrafts] = useState<any[]>([]);
 
   const load = async () => {
-    setLoading(true);
+    /* SKIP setLoading(true) */;
     try { setList(await getShippings()); } catch {}
     finally { setLoading(false); }
   };
@@ -10706,11 +10793,11 @@ function ShippingsSection({ showToast }: any) {
       const payload = { ...editing }; delete payload.id;
       if (editing.id || editing.local_id) await updateShipping(editing.local_id || editing.id, payload);
       else await createShipping(payload);
-      showToast('✅ باربری ذخیره شد'); setEditing(null); load();
+      showToast('✅ باربری ذخیره شد'); setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); } load();
     } catch (e: any) { showToast(e?.message || String(e), true); }
   };
 
-  const remove = async (p: any) => {
+  const remove = async (p: any) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
     const ok = await confirmMsg('حذف باربری', '«' + (p.name || '') + '» حذف شود؟');
     if (!ok) return;
     try { await deleteShipping(p.local_id || p.id); load(); showToast('✅ حذف شد'); }
@@ -10825,12 +10912,12 @@ function SourcesSection({ showToast }: any) {
 function ProductsSection({ showToast }: any) {
   const [list, setList] = useState<any[]>([]);
   const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [drafts, setDrafts] = useState<any[]>([]);
 
   const load = async () => {
-    setLoading(true);
+    /* SKIP setLoading(true) */;
     try {
       const data = await getProducts();
       const sorted = [...(data || [])].sort((a: any, b: any) => {
@@ -10915,7 +11002,7 @@ function ProductsSection({ showToast }: any) {
       else await createProduct(payload);
       clearInventoryCache();
       showToast('✅ کالا ذخیره شد');
-      setEditing(null);
+      setEditing(null); if (typeof window !== 'undefined' && (window as any).mizanElectron) { setTimeout(() => { try { const el = document.activeElement as HTMLElement; if (el) el.blur(); (window as any).mizanElectron?.releaseFocus?.(); } catch {} }, 100); }
       load();
     } catch (e: any) { showToast(e?.message || String(e), true); }
   };
@@ -11529,7 +11616,7 @@ function LoginScreen({ showToast }: any) {
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast('ایمیل معتبر وارد کن', true);
 
-    setLoading(true);
+    /* SKIP setLoading(true) */;
 
     try {
 

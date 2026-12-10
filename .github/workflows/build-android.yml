@@ -1,8 +1,19 @@
 name: Build Android APK
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build type: mizan or admin'
+        required: true
+        default: 'mizan'
+        type: choice
+        options:
+          - mizan
+          - admin
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,55 +21,85 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-36 build-tools;36.0.0 ndk;27.0.12077973 cmake;3.22.1'
+
       - name: Detect Build Type
         run: |
-          if [[ "${{ github.event.head_commit.message }}" == *"[admin]"* ]]; then
-            echo "IS_ADMIN=1" >> \$GITHUB_ENV
-            echo "APP_ENTRY=index.admin.ts" >> \$GITHUB_ENV
-            echo "APP_NAME=میزان ادمین" >> \$GITHUB_ENV
-            echo "APP_PACKAGE=com.mezan786.mizanadmin" >> \$GITHUB_ENV
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            if [[ "${{ github.event.inputs.build_type }}" == "admin" ]]; then
+              echo "IS_ADMIN=1" >> $GITHUB_ENV
+              echo "APP_ENTRY=index.admin.tsx" >> $GITHUB_ENV
+              echo "APP_NAME=میزان ادمین" >> $GITHUB_ENV
+              echo "APP_PACKAGE=com.mezan786.mizanadmin" >> $GITHUB_ENV
+            else
+              echo "IS_ADMIN=0" >> $GITHUB_ENV
+              echo "APP_ENTRY=index.ts" >> $GITHUB_ENV
+              echo "APP_NAME=میزان" >> $GITHUB_ENV
+              echo "APP_PACKAGE=com.mezan786.mizan" >> $GITHUB_ENV
+            fi
           else
-            echo "IS_ADMIN=0" >> \$GITHUB_ENV
-            echo "APP_ENTRY=index.js" >> \$GITHUB_ENV
-            echo "APP_NAME=میزان" >> \$GITHUB_ENV
-            echo "APP_PACKAGE=com.mezan786.mizan" >> \$GITHUB_ENV
+            if [[ "${{ github.event.head_commit.message }}" == *"[admin]"* ]]; then
+              echo "IS_ADMIN=1" >> $GITHUB_ENV
+              echo "APP_ENTRY=index.admin.tsx" >> $GITHUB_ENV
+              echo "APP_NAME=میزان ادمین" >> $GITHUB_ENV
+              echo "APP_PACKAGE=com.mezan786.mizanadmin" >> $GITHUB_ENV
+            else
+              echo "IS_ADMIN=0" >> $GITHUB_ENV
+              echo "APP_ENTRY=index.ts" >> $GITHUB_ENV
+              echo "APP_NAME=میزان" >> $GITHUB_ENV
+              echo "APP_PACKAGE=com.mezan786.mizan" >> $GITHUB_ENV
+            fi
           fi
+
       - name: Remove Admin Files (if Mizan build)
         if: env.IS_ADMIN == '0'
         run: |
           rm -rf admin-panel
+          rm -f index.admin.tsx
           rm -f index.admin.ts
           rm -f lib.supabase.admin.ts
           rm -f lib.supportAdmin.ts
-      - name: Override app.json for build
+
+      - name: Override entry point (package.json + app.json)
         run: |
+          if [[ "${{ env.IS_ADMIN }}" == "1" ]]; then
+            echo "ADMIN_BUILD=1" >> $GITHUB_ENV
+          fi
           node -e "
             const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            pkg.main = process.env.APP_ENTRY;
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
             const app = JSON.parse(fs.readFileSync('app.json', 'utf8'));
             app.expo.name = process.env.APP_NAME;
             app.expo.android.package = process.env.APP_PACKAGE;
             app.expo.main = process.env.APP_ENTRY;
             fs.writeFileSync('app.json', JSON.stringify(app, null, 2));
           "
+
       - name: Install dependencies
         run: npm install --legacy-peer-deps
+
       - name: Download Whisper model (tiny)
         run: |
           mkdir -p assets
           wget -q https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -O assets/ggml-tiny.bin
+
       - name: Download Vosk model (Persian)
         run: |
           mkdir -p assets/models-cache
@@ -68,20 +109,25 @@ jobs:
           rm vosk-model-small-fa-0.42.zip
           mv vosk-model-small-fa-0.42 model-fa-fa
           echo "mizan-fa-model-v1" > model-fa-fa/uuid
+
       - name: Expo Prebuild
         run: npx expo prebuild --platform android --no-install --clean
+
       - name: Copy models to Android assets
         run: |
           mkdir -p android/app/src/main/assets
           cp -r assets/models-cache/model-fa-fa android/app/src/main/assets/
+
       - name: Fix Gradle mirror
         run: |
           sed -i 's|https\://services.gradle.org/distributions|https\://mirrors.cloud.tencent.com/gradle|g' android/gradle/wrapper/gradle-wrapper.properties
+
       - name: Build APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

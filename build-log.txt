@@ -1,0 +1,22 @@
+
+🏗️ بیلد وب ادمین...
+Starting Metro Bundler
+
+warning: Bundler cache is empty, rebuilding (this may take a minute)
+Web Bundled 26798ms index.admin.tsx (338 modules)
+
+› Assets (2):
+assets\icon.7612139a58173ce9b330c8ee6ffe5edb.png (607KB)
+node_modules\expo-sqlite\web\wa-sqlite\wa-sqlite.7ca566fbbc2ec2a172c5aefa63a20f4b.wasm (621KB)
+
+› web bundles (2):
+_expo/static/js/web/index-a568cc42128c7dd392c10b0bedd3dc5a.js (865KB)
+_expo/static/js/web/worker-6273d55b7ad0dc1a34e78aff23fa0b1c.js (139KB)
+
+› Files (3):
+favicon.ico (15KB)
+index.html (1.2KB)
+metadata.json (49B)
+
+Exported: dist-admin
+🔒 مبهم‌سازی: index-1c8f8aa5907cd2a190ff510db929f2cf.js

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator, Alert } from 'react-native';
-import { supabaseAdmin as supabase } from '../lib.supabase.admin';
+import { supabaseAdmin as supabase } from './lib.supabase.admin';
 
 export default function LicenseAdminPanel({ showToast }: any) {
   const [list, setList] = useState<any[]>([]);

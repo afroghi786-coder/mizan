@@ -75,6 +75,7 @@
       "resizeMode": "contain",
       "backgroundColor": "#0a1628"
     },
-    "scheme": "mizanapp"
+    "scheme": "mizanapp",
+    "main": "index.ts"
   }
 }

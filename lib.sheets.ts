@@ -626,6 +626,83 @@ export async function syncBridgeTables(onProgress?: (done: number, total: number
   return results;
 }
 
+// __AUTO_SYNC__: سینک خودکار هر ۱۵ ثانیه (فقط در وب و ویندوز)
+let _autoSyncTimer: any = null;
+let _autoSyncRunning = false;
+
+export async function startAutoSync(intervalMs: number = 15000) {
+  if (_autoSyncTimer) return;
+  try {
+    const dest = await getSyncDestination();
+    const cfg = await getBridgeConfig();
+    if (!cfg.url || !cfg.key) return; // اگر واسط امن تنظیم نشده، کاری نکن
+    console.log('[AUTO_SYNC] شروع سینک خودکار هر ' + (intervalMs / 1000) + ' ثانیه');
+    
+    _autoSyncTimer = setInterval(async () => {
+      if (_autoSyncRunning) return;
+      _autoSyncRunning = true;
+      try {
+        // __PULL_FIRST__: همیشه اول Pull کن (تغییرات دستگاه‌های دیگر را بگیر)
+        console.log('[AUTO_SYNC] Pull از شیت...');
+        await pullBridgeTables();
+        // __AUTO_REFRESH__: اطلاع دادن به صفحه‌ها برای رفرش خودکار
+        try { 
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('mizan:inventory-refresh'));
+            window.dispatchEvent(new Event('mizan:sync-refresh'));
+          }
+        } catch {}
+        
+        // __THEN_PUSH__: بعد Push کن (اگر تغییر محلی وجود دارد)
+        const dirtyRaw = await AsyncStorage.getItem('@mizan_dirty_tables');
+        let dirty: any[] = [];
+        try { dirty = dirtyRaw ? JSON.parse(dirtyRaw) : []; } catch { dirty = []; }
+        if (Array.isArray(dirty) && dirty.length > 0) {
+          console.log('[AUTO_SYNC] Push به شیت...');
+          await syncBridgeTables();
+        }
+      } catch (e: any) {
+        console.log('[AUTO_SYNC] خطا:', e?.message || e);
+      } finally {
+        _autoSyncRunning = false;
+      }
+    }, intervalMs);
+  } catch (e: any) {
+    console.log('[AUTO_SYNC] خطا در راه‌اندازی:', e?.message || e);
+  }
+}
+
+export function stopAutoSync() {
+  if (_autoSyncTimer) {
+    clearInterval(_autoSyncTimer);
+    _autoSyncTimer = null;
+    console.log('[AUTO_SYNC] متوقف شد');
+  }
+}
+
+export async function syncNow() {
+  try {
+    const cfg = await getBridgeConfig();
+    if (!cfg.url || !cfg.key) return { ok: 0, fail: 0 };
+    const results = await syncBridgeTables();
+    const ok = results.filter((r: any) => r.ok).length;
+    return { ok, fail: results.length - ok };
+  } catch { return { ok: 0, fail: 0 }; }
+}
+
+export async function markTableDirty(table: string) {
+  try {
+    const raw = await AsyncStorage.getItem('@mizan_dirty_tables');
+    let arr: string[] = [];
+    try { arr = raw ? JSON.parse(raw) : []; } catch { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+    if (!arr.includes(table)) {
+      arr.push(table);
+      await AsyncStorage.setItem('@mizan_dirty_tables', JSON.stringify(arr));
+    }
+  } catch {}
+}
+
 export async function syncByDestination(onProgress?: (done: number, total: number) => void) {
   const dest = await getSyncDestination();
   const cfg = await getBridgeConfig();
@@ -1012,6 +1089,30 @@ export async function clearConflicts(): Promise<void> {
 
 async function mergeList(localKey: string, sheetRows: any[]) {
   const table = localKey.replace('@mizan_local_', '');
+
+  if (table === 'parties') {
+    const rawLocal = await AsyncStorage.getItem(localKey);
+    let localArr: any[] = [];
+    try { localArr = rawLocal ? JSON.parse(rawLocal) : []; } catch { localArr = []; }
+    if (!Array.isArray(localArr)) localArr = [];
+    const phoneMap = new Map<string, any>();
+    for (const p of localArr) {
+      const ph = String(p.phone || '').replace(/[^0-9]/g, '');
+      if (ph) phoneMap.set(ph, p);
+    }
+    for (const sheetRow of sheetRows || []) {
+      const ph = String(sheetRow.phone || '').replace(/[^0-9]/g, '');
+      if (!ph) continue;
+      const localParty = phoneMap.get(ph);
+      if (localParty && localParty.code && String(localParty.code).startsWith('OFF_')) {
+        if (sheetRow.code && !String(sheetRow.code).startsWith('OFF_')) {
+          localParty.code = sheetRow.code;
+          localParty.local_id = sheetRow.local_id || localParty.local_id;
+        }
+      }
+    }
+    await AsyncStorage.setItem(localKey, JSON.stringify(localArr));
+  }
 
   if (localKey === '@mizan_local_settings') {
     const rawS = await AsyncStorage.getItem(localKey);

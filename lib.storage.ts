@@ -1,234 +1,142 @@
-// lib.storage.ts — آداپتر SQLite (گوشی) + AsyncStorage (وب)
-// 📱 گوشی: SQLite (۱۰۰ برابر سریع‌تر)
-// 💻 وب: AsyncStorage (سازگار با مرورگر)
-// 🎯 همون API AsyncStorage — منطق اپ دست‌نخورده
-
+// lib.storage.ts — همگام از preload، بدون IPC برای خواندن + کش سراسری
 import { Platform } from 'react-native';
 import RealAS from '@react-native-async-storage/async-storage';
 
 const isWeb = Platform.OS === 'web';
+const isElectron =
+  typeof window !== 'undefined' &&
+  (!!(window as any).mizanElectron ||
+    /electron/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || ''));
 
-if (isWeb) {
-  console.log('[storage] 🌐 وب — فقط AsyncStorage');
-}
+const syncStorage: any = null;
+if (isElectron && syncStorage) console.log('[storage] 🖥️ Electron — sync preload storage');
+else if (isElectron) console.warn('[storage] ⚠️ Electron but syncStorage missing');
+else if (isWeb) console.log('[storage] 🌐 Web — localStorage');
 
-// ═══════════════════════════════════════════
-// گوشی → SQLite
-// ═══════════════════════════════════════════
-let _db: any = null;
-let _initPromise: Promise<any> | null = null;
-let _failed = false;
+// fallback (فقط اگر preload fail شد)
+const fallbackCache = new Map<string, string>();
 
-export async function getDb(): Promise<any> {
-  // Web SQLite enabled  // ← وب: هیچی
-  if (_failed) return null;
-  if (_db) return _db;
-  if (_initPromise) return _initPromise;
-
-  _initPromise = (async () => {
-    try {
-      const SQLite = require('expo-sqlite');
-      const db = await SQLite.openDatabaseAsync('mizan_kv.db');
-
-      await db.execAsync(`
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-        PRAGMA cache_size = 10000;
-        PRAGMA temp_store = MEMORY;
-        CREATE TABLE IF NOT EXISTS kv (
-          key TEXT PRIMARY KEY NOT NULL,
-          value TEXT,
-          updated_at INTEGER
-        );
-        CREATE INDEX IF NOT EXISTS idx_kv_updated ON kv(updated_at);
-      `);
-
-      _db = db;
-      console.log('[storage] 📱 SQLite آماده');
-      return db;
-    } catch (e) {
-      console.log('[storage] ⚠️ SQLite خطا — fallback:', e);
-      _failed = true;
-      return null;
-    }
-  })();
-
-  return _initPromise;
-}
-
-// ═══════════════════════════════════════════
-// API (کاملاً مثل AsyncStorage)
-// ═══════════════════════════════════════════
 let currentUserId = '';
-
-export function setStorageUserId(uid: string | null | undefined) {
-  currentUserId = String(uid || '').trim();
-}
-export function getStorageUserId() {
-  return currentUserId;
-}
+export function setStorageUserId(uid: string | null | undefined) { currentUserId = String(uid || '').trim(); }
+export function getStorageUserId() { return currentUserId; }
 
 const EXEMPT_KEYS = new Set<string>([
-  '@mizan_license_data',
-  '@mizan_last_license_check',
-  '@mizan_lang',
-  '@mizan_lang_set',
-  '@mizan_voice_lang',
-  '@mizan_currency_cache',
-  '@mizan_device_id',
-  '@mizan_device_lock_user',
+  '@mizan_license_data', '@mizan_last_license_check', '@mizan_lang',
+  '@mizan_lang_set', '@mizan_voice_lang', '@mizan_currency_cache',
+  '@mizan_device_id', '@mizan_device_lock_user',
 ]);
 
 function _nsKey(key: string): string {
-  if (!key) return key;
-  if (!currentUserId) return key;
-  if (key.startsWith('@mizan_u_')) return key;
-  if (!key.startsWith('@mizan_')) return key;
-  if (EXEMPT_KEYS.has(key)) return key;
+  if (!key || !currentUserId) return key;
+  if (key.startsWith('@mizan_u_') || !key.startsWith('@mizan_') || EXEMPT_KEYS.has(key)) return key;
   return '@mizan_u_' + currentUserId + '_' + key.slice(7);
 }
-
 function _logicalKey(key: string): string {
   if (!currentUserId) return key;
   const prefix = '@mizan_u_' + currentUserId + '_';
   if (key.startsWith(prefix)) return '@mizan_' + key.slice(prefix.length);
   return key;
 }
-
-function _belongsToCurrentOrGlobal(key: string): boolean {
+function _belongs(key: string): boolean {
   if (!key.startsWith('@mizan_u_')) return true;
   return key.startsWith('@mizan_u_' + currentUserId + '_');
 }
 
+// ===== SYNC API (فوری، بدون Promise) =====
+export function getItemSync(key: string): string | null {
+  const k = _nsKey(key);
+  if (syncStorage) return syncStorage.getItem(k);
+  if (isWeb && typeof window !== 'undefined' && (window as any).localStorage) {
+    try { return (window as any).localStorage.getItem(k); } catch { return null; }
+  }
+  return fallbackCache.has(k) ? (fallbackCache.get(k) as string) : null;
+}
+export function setItemSync(key: string, value: string): void {
+  const k = _nsKey(key);
+  if (syncStorage) return syncStorage.setItem(k, String(value));
+  if (isWeb && typeof window !== 'undefined' && (window as any).localStorage) {
+    try { (window as any).localStorage.setItem(k, String(value)); return; } catch {}
+  }
+  fallbackCache.set(k, String(value));
+}
+export function removeItemSync(key: string): void {
+  const k = _nsKey(key);
+  if (syncStorage) return syncStorage.removeItem(k);
+  if (isWeb && typeof window !== 'undefined' && (window as any).localStorage) {
+    try { (window as any).localStorage.removeItem(k); return; } catch {}
+  }
+  fallbackCache.delete(k);
+}
+
+// ===== خواندن مستقیم JSON پارس‌شده (از پیش‌پارس‌شده در preload) =====
+export function getItemParsed<T = any>(key: string): T | null {
+  const k = _nsKey(key);
+  if (syncStorage && (syncStorage as any).getItemParsed) {
+    try { return (syncStorage as any).getItemParsed(k); } catch { return null; }
+  }
+  const raw = getItemSync(key);
+  if (!raw) return null;
+  try { return JSON.parse(raw) as T; } catch { return null; }
+}
+
+// ===== کش سراسری نتایج توابع get* (برای حذف مکس بار دوم) =====
+const resultCache = new Map<string, any>();
+export function cacheResult(key: string, value: any): void {
+  try { resultCache.set(key, value); } catch {}
+}
+export function getCachedResult<T = any>(key: string): T | null {
+  return resultCache.has(key) ? (resultCache.get(key) as T) : null;
+}
+export function invalidateResult(key: string): void {
+  resultCache.delete(key);
+}
+export function clearResultCache(): void {
+  resultCache.clear();
+}
+
+// ===== Async API (سازگار با کد فعلی، ولی از syncStorage می‌خواند) =====
 const AsyncStorage = {
   async getItem(key: string): Promise<string | null> {
-    const k = _nsKey(key);
-    const db = await getDb();
-    if (!db) return RealAS.getItem(k);
-    try {
-      const row: any = await db.getFirstAsync('SELECT value FROM kv WHERE key = ?', [k]);
-      if (row && row.value !== null && row.value !== undefined) return String(row.value);
-      const v = await RealAS.getItem(k);
-      if (v !== null) {
-        await db.runAsync(
-          'INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, ?)',
-          [k, v, Date.now()]
-        ).catch(() => {});
-      }
-      return v;
-    } catch (e) {
-      return RealAS.getItem(k);
-    }
+    return getItemSync(key);
   },
-
   async setItem(key: string, value: string): Promise<void> {
-    const k = _nsKey(key);
-    const db = await getDb();
-    if (!db) return RealAS.setItem(k, value);
-    try {
-      await db.runAsync(
-        'INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, ?)',
-        [k, value, Date.now()]
-      );
-      try { await RealAS.setItem(k, value); } catch {}
-    } catch (e) {
-      await RealAS.setItem(k, value);
-    }
+    setItemSync(key, value);
   },
-
   async removeItem(key: string): Promise<void> {
-    const k = _nsKey(key);
-    const db = await getDb();
-    if (!db) return RealAS.removeItem(k);
-    try {
-      await db.runAsync('DELETE FROM kv WHERE key = ?', [k]);
-      try { await RealAS.removeItem(k); } catch {}
-    } catch (e) {
-      await RealAS.removeItem(k);
-    }
+    removeItemSync(key);
   },
-
   async multiGet(keys: string[]): Promise<[string, string | null][]> {
-    const out: [string, string | null][] = [];
-    for (const k of keys) {
-      out.push([k, await AsyncStorage.getItem(k)]);
-    }
-    return out;
+    return keys.map(k => [k, getItemSync(k)]);
   },
-
   async multiSet(pairs: [string, string][]): Promise<void> {
-    for (const [k, v] of pairs) {
-      await AsyncStorage.setItem(k, v);
-    }
+    for (const [k, v] of pairs) setItemSync(k, v);
   },
-
   async multiRemove(keys: string[]): Promise<void> {
-    for (const k of keys) {
-      await AsyncStorage.removeItem(k);
-    }
+    for (const k of keys) removeItemSync(k);
   },
-
   async getAllKeys(): Promise<string[]> {
-    const db = await getDb();
-    let physical: string[] = [];
-    if (db) {
-      try {
-        const rows: any[] = await db.getAllAsync('SELECT key FROM kv');
-        physical = physical.concat(rows.map(r => String(r.key)));
-      } catch {}
-    }
+    if (syncStorage) return syncStorage.getAllKeys().filter(_belongs).map(_logicalKey);
     try {
-      const asKeys = await RealAS.getAllKeys();
-      physical = physical.concat(asKeys);
-    } catch {}
-    const uniq = Array.from(new Set(physical));
-    return uniq
-      .filter(_belongsToCurrentOrGlobal)
-      .map(_logicalKey);
+      const keys = await RealAS.getAllKeys();
+      return keys.filter(_belongs).map(_logicalKey);
+    } catch {
+      return Array.from(fallbackCache.keys()).filter(_belongs).map(_logicalKey);
+    }
   },
-
   async clear(): Promise<void> {
-    const db = await getDb();
-    let physical: string[] = [];
-    if (db) {
-      try {
-        const rows: any[] = await db.getAllAsync('SELECT key FROM kv');
-        physical = physical.concat(rows.map(r => String(r.key)));
-      } catch {}
-    }
-    try {
-      const asKeys = await RealAS.getAllKeys();
-      physical = physical.concat(asKeys);
-    } catch {}
-    const uniq = Array.from(new Set(physical)).filter(_belongsToCurrentOrGlobal);
-    for (const k of uniq) {
-      await AsyncStorage.removeItem(k);
-    }
+    const keys = await AsyncStorage.getAllKeys();
+    for (const k of keys) await AsyncStorage.removeItem(k);
   },
-
   async flushGetRequests(): Promise<void> {},
 };
 
-
-// ═══ قفل دستگاه ═══
-// یک دستگاه فقط یک حساب. کلید سراسری است و بین حساب‌ها مشترک.
 const DEVICE_LOCK_KEY = '@mizan_device_lock_user';
-
 export async function getDeviceLock(): Promise<string> {
-  try {
-    const v = await AsyncStorage.getItem(DEVICE_LOCK_KEY);
-    return String(v || '').trim();
-  } catch { return ''; }
+  try { return String((await AsyncStorage.getItem(DEVICE_LOCK_KEY)) || '').trim(); } catch { return ''; }
 }
-
 export async function setDeviceLock(userId: string): Promise<void> {
-  try {
-    const v = String(userId || '').trim();
-    if (!v) return;
-    await AsyncStorage.setItem(DEVICE_LOCK_KEY, v);
-  } catch {}
+  try { const v = String(userId || '').trim(); if (v) await AsyncStorage.setItem(DEVICE_LOCK_KEY, v); } catch {}
 }
-
 export async function canUseDevice(userId: string): Promise<{ ok: boolean; lockedTo: string }> {
   const current = String(userId || '').trim();
   const lockedTo = await getDeviceLock();
@@ -237,10 +145,16 @@ export async function canUseDevice(userId: string): Promise<{ ok: boolean; locke
   return { ok: lockedTo === current, lockedTo };
 }
 
+// ===== getDb — همیشه null (تا برنامه از KV+JSON fallback استفاده کند) =====
+export async function getDb(): Promise<any> {
+  return null;
+}
+
 export default AsyncStorage;
-
 export { AsyncStorage };
-
-
-// تست: پاک کردن seen
-export async function __clearSeen(){const A=(await import("./lib.storage")).default;await A.removeItem("@mizan_bot_seen_msgs_v2");await A.removeItem("@mizan_bot_seen_msgs");console.log("[CLEAR] seen cleared");}
+export async function __clearSeen() {
+  const A = (await import('./lib.storage')).default;
+  await A.removeItem('@mizan_bot_seen_msgs_v2');
+  await A.removeItem('@mizan_bot_seen_msgs');
+  console.log('[CLEAR] seen cleared');
+}

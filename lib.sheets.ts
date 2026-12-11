@@ -1329,6 +1329,26 @@ function buildGroupedFromSheet(rows: any[]): any[] {
 }
 
 async function mergeGroupedInvoices(localKey: string, rows: any[]) {
+  // __FILTER_TOMBSTONES__: حذف فاکتورهای تومبستون‌شده قبل از ادغام
+  try {
+    const _rawT = await AsyncStorage.getItem('@mizan_tombstones');
+    let _tombArr: any[] = [];
+    try { _tombArr = _rawT ? JSON.parse(_rawT) : []; } catch { _tombArr = []; }
+    const _tombKeys = new Set<string>();
+    for (const _t of _tombArr) {
+      if (_t && String(_t.table || '') === 'sales') {
+        const k = String(_t.key || '').trim();
+        if (k) _tombKeys.add(k);
+      }
+    }
+    if (_tombKeys.size > 0) {
+      rows = (rows || []).filter((r: any) => {
+        const inv = String(r?.invoice || r?.invoice_number || r?.local_id || '').trim();
+        return !_tombKeys.has(inv);
+      });
+    }
+  } catch {}
+
   const table = localKey.includes('purchases') ? 'purchases' : 'sales';
   const sheetGroups = buildGroupedFromSheet(rows);
   const raw = await AsyncStorage.getItem(localKey);

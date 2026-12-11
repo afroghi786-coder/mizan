@@ -374,6 +374,8 @@ export default function SettingsSheets({ showToast }: any) {
 
   return (
     <View style={{ marginTop: 16, marginBottom: 16, padding: 12, backgroundColor: '#f8fafc', borderRadius: 8, borderWidth: 1, borderColor: '#cbd5e1' }}>
+      <AutoSyncSettings />
+    
       <Text style={{ fontSize: 15, fontWeight: 'bold', textAlign: 'right', marginBottom: 6 }}>☁️ فضای اختصاصی</Text>
       <Text style={{ fontSize: 11, color: '#475569', textAlign: 'right', marginBottom: 10 }}>
         داده‌های شما در فضای امن اختصاصی خودتان ذخیره می‌شود. هیچ داده‌ای در سرور مرکزی نگه‌داری نمی‌شود.
@@ -610,6 +612,54 @@ export default function SettingsSheets({ showToast }: any) {
           </View>
         </View>
       </Modal>
+    </View>
+  );
+}
+
+
+function AutoSyncSettings() {
+  const [interval, setIntervalVal] = useState(15);
+  const [unit, setUnit] = useState('s');
+
+  useEffect(() => {
+    try {
+      (async () => {
+        const v1 = await AsyncStorage.getItem('@mizan_sync_interval');
+        if (v1) setIntervalVal(Number(v1));
+        const v2 = await AsyncStorage.getItem('@mizan_sync_interval_unit');
+        if (v2) setUnit(v2);
+      })();
+    } catch {}
+  }, []);
+
+  const save = (val, u) => {
+    setIntervalVal(val);
+    setUnit(u);
+    try {
+      AsyncStorage.setItem('@mizan_sync_interval', String(val));
+      AsyncStorage.setItem('@mizan_sync_interval_unit', u);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:sync-settings-changed'));
+    } catch {}
+  };
+
+  return (
+    <View style={{ padding: 16, backgroundColor: '#1e293b', borderRadius: 12, marginVertical: 10, borderWidth: 1, borderColor: '#334155' }}>
+      <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#fff', marginBottom: 10, textAlign: 'right' }}>⏱️ زمان سینک خودکار</Text>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+        <TextInput
+          style={{ flex: 1, backgroundColor: '#0f172a', color: '#fff', borderWidth: 1, borderColor: '#334155', borderRadius: 8, padding: 10, textAlign: 'center' }}
+          keyboardType="numeric"
+          value={String(interval)}
+          onChangeText={(t) => save(parseInt(t.replace(/\D/g, '')) || 1, unit)}
+        />
+        <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
+          {['s', 'm', 'h'].map(u => (
+            <TouchableOpacity key={u} onPress={() => save(interval, u)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: unit === u ? '#7c3aed' : '#334155' }}>
+              <Text style={{ color: '#fff', fontSize: 12 }}>{u === 's' ? 'ثانیه' : u === 'm' ? 'دقیقه' : 'ساعت'}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
     </View>
   );
 }

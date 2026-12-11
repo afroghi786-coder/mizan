@@ -629,38 +629,48 @@ export async function syncBridgeTables(onProgress?: (done: number, total: number
 // __AUTO_SYNC__: سینک خودکار هر ۱۵ ثانیه (فقط در وب و ویندوز)
 let _autoSyncTimer: any = null;
 let _autoSyncRunning = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('mizan:sync-settings-changed', () => { startAutoSync(); });
+}
 
-export async function startAutoSync(intervalMs: number = 15000) {
-  if (_autoSyncTimer) return;
+export async function startAutoSync() {
+  if (_autoSyncTimer) {
+    clearInterval(_autoSyncTimer);
+    _autoSyncTimer = null;
+  }
   try {
     const dest = await getSyncDestination();
-    const cfg = await getBridgeConfig();
-    if (!cfg.url || !cfg.key) return; // اگر واسط امن تنظیم نشده، کاری نکن
-    console.log('[AUTO_SYNC] شروع سینک خودکار هر ' + (intervalMs / 1000) + ' ثانیه');
+    if (dest === 'offline') {
+      console.log('[AUTO_SYNC] حالت آفلاین - غیرفعال');
+      return;
+    }
+    
+    // خواندن زمان از حافظه
+    const rawInt = await AsyncStorage.getItem('@mizan_sync_interval');
+    const rawUnit = await AsyncStorage.getItem('@mizan_sync_interval_unit');
+    let intervalMs = 15000; // پیش‌فرض ۱۵ ثانیه
+    if (rawInt && rawUnit) {
+      const val = Number(rawInt);
+      if (val > 0) {
+        if (rawUnit === 's') intervalMs = val * 1000;
+        else if (rawUnit === 'm') intervalMs = val * 60 * 1000;
+        else if (rawUnit === 'h') intervalMs = val * 3600 * 1000;
+      }
+    }
+    
+    console.log('[AUTO_SYNC] تایمر فعال شد - هر ' + (intervalMs/1000) + ' ثانیه');
     
     _autoSyncTimer = setInterval(async () => {
       if (_autoSyncRunning) return;
       _autoSyncRunning = true;
       try {
-        // __PULL_FIRST__: همیشه اول Pull کن (تغییرات دستگاه‌های دیگر را بگیر)
-        console.log('[AUTO_SYNC] Pull از شیت...');
-        await pullBridgeTables();
-        // __AUTO_REFRESH__: اطلاع دادن به صفحه‌ها برای رفرش خودکار
-        try { 
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new Event('mizan:inventory-refresh'));
-            window.dispatchEvent(new Event('mizan:sync-refresh'));
-          }
-        } catch {}
-        
-        // __THEN_PUSH__: بعد Push کن (اگر تغییر محلی وجود دارد)
-        const dirtyRaw = await AsyncStorage.getItem('@mizan_dirty_tables');
-        let dirty: any[] = [];
-        try { dirty = dirtyRaw ? JSON.parse(dirtyRaw) : []; } catch { dirty = []; }
-        if (Array.isArray(dirty) && dirty.length > 0) {
-          console.log('[AUTO_SYNC] Push به شیت...');
-          await syncBridgeTables();
+        const dest2 = await getSyncDestination();
+        if (dest2 === 'offline') {
+          _autoSyncRunning = false;
+          return;
         }
+        console.log('[AUTO_SYNC] اجرای خودکار سینک...');
+        await syncByDestination();
       } catch (e: any) {
         console.log('[AUTO_SYNC] خطا:', e?.message || e);
       } finally {
@@ -670,6 +680,20 @@ export async function startAutoSync(intervalMs: number = 15000) {
   } catch (e: any) {
     console.log('[AUTO_SYNC] خطا در راه‌اندازی:', e?.message || e);
   }
+}
+
+// گوش دادن به تغییر تنظیمات برای ریستارت تایمر
+if (typeof window !== 'undefined') {
+  window.addEventListener('mizan:sync-settings-changed', () => {
+    try { startAutoSync(); } catch {}
+  });
+}
+
+// گوش دادن به تغییر تنظیمات برای ریستارت تایمر
+if (typeof window !== 'undefined') {
+  window.addEventListener('mizan:sync-settings-changed', () => {
+    try { startAutoSync(); } catch {}
+  });
 }
 
 export function stopAutoSync() {
@@ -762,6 +786,8 @@ export async function syncByDestination(onProgress?: (done: number, total: numbe
   const rows = await syncPrivateTables((d, t) => onProgress?.(d, t));
   const pOk = rows.filter(r => r.ok).length;
   return { ok: serverRes.ok + pOk, fail: serverRes.fail + (rows.length - pOk) };
+
+  try { if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:sync-refresh')); } catch {}
 }
 
 export async function clearAuditInSheet() {

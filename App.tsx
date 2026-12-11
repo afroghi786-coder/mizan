@@ -287,7 +287,11 @@ async function getCustomerPreviousBalance(customerCode: string, currentInvoiceNu
     const _qRaw = await AsyncStorage.getItem('@mizan_queue');
     const _qArr = _qRaw ? JSON.parse(_qRaw) : [];
     for (const _it of _qArr || []) {
-      if (_it.op === 'deleteSale') _deadSalesTomb.add(String(_it.payload || '').trim());
+      if (_it.op === 'deleteSale') {
+        const p = _it.payload;
+        const key = typeof p === 'string' ? p : (p?.invoiceNumber || p?.invoice || p?.invoice_number || '');
+        if (key) _deadSalesTomb.add(String(key).trim());
+      }
     }
 
 
@@ -1456,7 +1460,6 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
   const [curLang, setCurLang] = useState(getLang());
 
   const [tab, setTab] = useState('dashboard');
-  const [syncTick, setSyncTick] = useState(0);
   const [supportOpenTicketId, setSupportOpenTicketId] = useState<string>('');
   const [supportUnread, setSupportUnread] = useState(0);
   const [ledgerOpen, setLedgerOpen] = useState(false);
@@ -1469,13 +1472,7 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
 
 
 
-  
   useEffect(() => {
-    const _h = () => setSyncTick(v => v + 1);
-    if (typeof window !== 'undefined') window.addEventListener('mizan:sync-refresh', _h);
-    return () => { if (typeof window !== 'undefined') window.removeEventListener('mizan:sync-refresh', _h); };
-  }, []);
-useEffect(() => {
     (globalThis as any).__nav = { setTab };
     console.warn('NAV_BRIDGE_READY');
   }, []);
@@ -2113,7 +2110,7 @@ useEffect(() => {
 
       )}
 
-      <View key={`tab-${tab}-${langTick || 0}-${syncTick}`} style={{ flex: 1 }}>
+      <View key={`tab-${tab}-${langTick || 0}`} style={{ flex: 1 }}>
 
       {tab === 'dashboard' && <DashboardScreen onLedgerOpenChange={setLedgerOpen} lang={curLang === 'ps' ? 'ps' : 'fa'} onOpen={(n: any) => { const k = String(n.key); if (k.includes(':')) { const [tabKey, sub] = k.split(':'); requestTab(tabKey); setTimeout(() => { try { (globalThis as any).__exchangeSetSub?.(sub); } catch {} }, 200); } else { requestTab(k); } }} />}
 
@@ -7822,10 +7819,14 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [q]);
+
 
   const [filter, setFilter] = useState('all');
 
   const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const [loading, setLoading] = useState(false);
 
@@ -7899,6 +7900,27 @@ function SearchSection({ showToast, onReturnSaved }: any) {
       if (r.paid >= r.total && r.total > 0) st = 'paid';
       else if (r.paid > 0) st = 'partial';
       if (statusFilter !== 'all' && st !== statusFilter) return false;
+      // --- فیلتر بازه زمانی هوشمند (با پشتیبانی از تایپ دستی) ---
+      if (dateFrom || dateTo) {
+        const invDateStr = displayDateOnly(r.date);
+        
+        // نرمال‌سازی تاریخ ورودی برای مقایسه صحیح (افزودن صفر قبل از اعداد تک‌رقمی مثل 1403/1/5 -> 1403/01/05)
+        const normalizeDate = (d) => {
+          if (!d) return '';
+          const parts = String(d).split('/');
+          if (parts.length === 3) {
+            return `${parts[0]}/${parts[1].padStart(2, '0')}/${parts[2].padStart(2, '0')}`;
+          }
+          return String(d);
+        };
+
+        const normFrom = normalizeDate(dateFrom);
+        const normTo = normalizeDate(dateTo);
+
+        if (normFrom && invDateStr < normFrom) return false;
+        if (normTo && invDateStr > normTo) return false;
+      }
+      // ------------------------
       
       if (qLower) {
         const h = `${r.invoice} ${r.name || ''} ${r.phone || ''}`.toLowerCase();
@@ -7906,7 +7928,7 @@ function SearchSection({ showToast, onReturnSaved }: any) {
       }
       return true;
     });
-  }, [enrichedList, filter, statusFilter, debouncedQ]);
+  }, [enrichedList, filter, statusFilter, debouncedQ, dateFrom, dateTo]);
 
 
 
@@ -8516,6 +8538,49 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
       <TextInput accessibilityLabel="🔍 فاکتور، نام، تلفن..." style={[s.inp, { backgroundColor: C.input, color: C.text, borderColor: C.border }]} value={q} onChangeText={setQ} placeholder="🔍 فاکتور، نام، تلفن..." placeholderTextColor={C.textMut} />
 
+      {/* 📅 فیلتر بازه زمانی هماهنگ با تنظیمات */}
+      <View style={{ backgroundColor: '#f8fafc', borderRadius: 12, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
+        <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#475569', marginBottom: 8, textAlign: 'right' }}>📅 بازه زمانی</Text>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+          <View style={{ flex: 1, minWidth: 120 }}>
+            <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 4, textAlign: 'right' }}>از تاریخ</Text>
+            <DateField value={dateFrom} onChange={setDateFrom} compact />
+          </View>
+          <Text style={{ fontSize: 16, color: '#94a3b8', marginBottom: 10 }}>تا</Text>
+          <View style={{ flex: 1, minWidth: 120 }}>
+            <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 4, textAlign: 'right' }}>تا تاریخ</Text>
+            <DateField value={dateTo} onChange={setDateTo} compact />
+          </View>
+          <TouchableOpacity onPress={() => { setDateFrom(''); setDateTo(''); }} style={{ marginBottom: 2, padding: 10, backgroundColor: '#fee2e2', borderRadius: 8, borderWidth: 1, borderColor: '#fecaca' }}>
+            <Text style={{ color: '#dc2626', fontSize: 12, fontWeight: 'bold' }}>🗑️ پاک کردن</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={{ flexDirection: 'row-reverse', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+          {[
+            { l: 'امروز', days: 0 },
+            { l: 'هفته گذشته', days: -7 },
+            { l: 'ماه گذشته', days: -30 },
+            { l: '۳ ماه اخیر', days: -90 }
+          ].map((p) => (
+            <TouchableOpacity
+              key={p.l}
+              onPress={() => {
+                const now = new Date();
+                const targetDate = new Date(now.getTime() + p.days * 86400000);
+                // استفاده از jalaliDisplay برای هماهنگی ۱۰۰٪ با تنظیمات تقویم برنامه
+                const formatted = jalaliDisplay(targetDate);
+                const todayFormatted = jalaliDisplay(now);
+                if (p.days === 0) { setDateFrom(formatted); setDateTo(formatted); }
+                else { setDateFrom(formatted); setDateTo(todayFormatted); }
+              }}
+              style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: '#e2e8f0' }}
+            >
+              <Text style={{ fontSize: 11, color: '#475569', fontWeight: 'bold' }}>{p.l}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
       <View style={{ flexDirection: 'row', gap: 6, marginVertical: 8, flexWrap: 'wrap' }}>
 
         {[{ k: 'all', l: '📋 همه' }, { k: 'sales', l: '🛒 فروش' }, { k: 'purchases', l: '🛍️ خرید' }].map((f) => (
@@ -8540,48 +8605,40 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
 
 
-      {/* جدول ۱۲ ستونه بهینه‌شده با FlatList (سرعت نور) */}
+      {/* جدول ۱۲ ستونه با اسکرول افقی مشترک */}
       <View style={{ marginTop: 10, flex: 1 }}>
-        {/* هدر ثابت */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={[s.tblHeader, { flexDirection: 'row-reverse', minWidth: 1300 }]}>
-            <Text style={[s.thCell, { width: 40, fontSize: 12, fontWeight: 'bold' }]}>#</Text>
-            <EL textKey="فاکتور" style={[s.thCell, { width: 150 }]} />
-            <EL textKey="نوع" style={[s.thCell, { width: 100 }]} />
-            <EL textKey="نام" style={[s.thCell, { width: 150 }]} />
-            <EL textKey="تلفن" style={[s.thCell, { width: 120 }]} />
-            <EL textKey="تاریخ" style={[s.thCell, { width: 130 }]} />
-            <EL textKey="ردیف" style={[s.thCell, { width: 70 }]} />
-            <EL textKey="مبلغ" style={[s.thCell, { width: 130 }]} />
-            <EL textKey="پرداخت" style={[s.thCell, { width: 130 }]} />
-            <EL textKey="مانده" style={[s.thCell, { width: 130 }]} />
-            <EL textKey="وضعیت" style={[s.thCell, { width: 130 }]} />
-            <EL textKey="عملیات" style={[s.thCell, { width: 120 }]} />
-          </View>
-        </ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator>
+          <View style={{ minWidth: 1300 }}>
+            {/* هدر */}
+            <View style={[s.tblHeader, { flexDirection: 'row-reverse' }]}>
+              <Text style={[s.thCell, { width: 40, fontSize: 12, fontWeight: 'bold' }]}>#</Text>
+              <EL textKey="فاکتور" style={[s.thCell, { width: 150 }]} />
+              <EL textKey="نوع" style={[s.thCell, { width: 100 }]} />
+              <EL textKey="نام" style={[s.thCell, { width: 150 }]} />
+              <EL textKey="تلفن" style={[s.thCell, { width: 120 }]} />
+              <EL textKey="تاریخ" style={[s.thCell, { width: 130 }]} />
+              <EL textKey="ردیف" style={[s.thCell, { width: 70 }]} />
+              <EL textKey="مبلغ" style={[s.thCell, { width: 130 }]} />
+              <EL textKey="پرداخت" style={[s.thCell, { width: 130 }]} />
+              <EL textKey="مانده" style={[s.thCell, { width: 130 }]} />
+              <EL textKey="وضعیت" style={[s.thCell, { width: 130 }]} />
+              <EL textKey="عملیات" style={[s.thCell, { width: 120 }]} />
+            </View>
 
-        {/* بدنه لیست با FlatList */}
-        {loading ? (
-          <ActivityIndicator color="#d4af37" style={{ marginTop: 20 }} />
-        ) : (
-          <FlatList
-            data={filtered}
-            keyExtractor={(item, index) => `${item.invoice}-${index}`}
-            windowSize={5}
-            initialNumToRender={15}
-            maxToRenderPerBatch={10}
-            updateCellsBatchingPeriod={50}
-            removeClippedSubviews={true}
-            renderItem={({ item: r, index: i }) => (
-              <View style={[s.tblRow, { flexDirection: 'row-reverse', minWidth: 1300 }, i % 2 === 0 && { backgroundColor: C.cardAlt }]}>
-                  <Text style={[s.tdCell, { width: 40, fontSize: 12, color: '#d4af37', fontWeight: 'bold' }]}>{i + 1}</Text>
+            {/* بدنه */}
+            {loading ? (
+              <ActivityIndicator color="#d4af37" style={{ marginTop: 20 }} />
+            ) : (
+              filtered.slice((page - 1) * 20, page * 20).map((r: any, i: number) => (
+                <View key={r.invoice + '-' + i} style={[s.tblRow, { flexDirection: 'row-reverse' }, i % 2 === 0 && { backgroundColor: C.cardAlt }]}>
+                  <Text style={[s.tdCell, { width: 40, fontSize: 12, color: '#d4af37', fontWeight: 'bold' }]}>{(page - 1) * 20 + i + 1}</Text>
                   <Text style={[s.tdCell, { width: 150, fontSize: 12, color: '#1e3a5f', fontWeight: 'bold' }]}>{r.invoice}</Text>
                   <View style={[s.tdCell, { width: 100, alignItems: 'center' }]}>
                     <Text style={{ backgroundColor: r.type === 'purchases' ? '#fce7f3' : '#dbeafe', color: r.type === 'purchases' ? '#9d174d' : '#1e40af', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, fontSize: 10, fontWeight: 'bold' }}>{typeLabel(r.type)}</Text>
                   </View>
                   <Text style={[s.tdCell, { width: 150, fontSize: 12, color: C.text, textAlign: 'right' }]} numberOfLines={1}>{r.name || '—'}</Text>
-                  <Text style={[s.tdCell, { width: 120, fontSize: 12, color: C.textMut, fontSize: 11 }]}>{r.phone || '—'}</Text>
-                  <Text style={[s.tdCell, { width: 130, fontSize: 12, color: C.text, fontSize: 11 }]}>{displayDateOnly(r.date)}</Text>
+                  <Text style={[s.tdCell, { width: 120, fontSize: 11, color: C.textMut }]}>{r.phone || '—'}</Text>
+                  <Text style={[s.tdCell, { width: 130, fontSize: 11, color: C.text }]}>{displayDateOnly(r.date)}</Text>
                   <Text style={[s.tdCell, { width: 70, fontSize: 12, color: C.text }]}>{toFaNum(r.rowCount || r.items?.length || 0)}</Text>
                   <Text style={[s.tdCell, { width: 130, fontSize: 12, color: '#00ff88', fontWeight: 'bold' }]}>{fmt(r.total)}</Text>
                   <Text style={[s.tdCell, { width: 130, fontSize: 12, color: '#059669', fontWeight: 'bold' }]}>{fmt(r.paid)}</Text>
@@ -8595,12 +8652,37 @@ function SearchSection({ showToast, onReturnSaved }: any) {
                     <TouchableOpacity onPress={() => openReturn(r.invoice, r.type)} style={{ backgroundColor: '#ede9fe', padding: 6, borderRadius: 6 }}><Text style={{ fontSize: 12 }}>↩️</Text></TouchableOpacity>
                   </View>
                 </View>
+              ))
             )}
-          />
-        )}
+          </View>
+        </ScrollView>
       </View>
 
-            <Modal visible={returnModalOpen} transparent animationType="slide" onRequestClose={() => setReturnModalOpen(false)}>
+      {/* دکمه‌های صفحه‌بندی */}
+      <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 15, marginTop: 15, marginBottom: 10 }}>
+        <TouchableOpacity 
+          disabled={page <= 1} 
+          onPress={() => setPage(p => Math.max(1, p - 1))} 
+          style={{ backgroundColor: page <= 1 ? '#cbd5e1' : '#7c3aed', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 }}
+        >
+          <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 13 }}>◀ قبلی</Text>
+        </TouchableOpacity>
+        
+        <Text style={{ color: C.text, fontSize: 13, fontWeight: 'bold' }}>
+          صفحه {toFaNum(page)} از {toFaNum(Math.max(1, Math.ceil(filtered.length / 20)))} 
+          <Text style={{ fontSize: 11, color: C.textMut, fontWeight: 'normal' }}> (کل: {toFaNum(filtered.length)})</Text>
+        </Text>
+
+        <TouchableOpacity 
+          disabled={page >= Math.ceil(filtered.length / 20)} 
+          onPress={() => setPage(p => p + 1)} 
+          style={{ backgroundColor: page >= Math.ceil(filtered.length / 20) ? '#cbd5e1' : '#7c3aed', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 }}
+        >
+          <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 13 }}>بعدی ▶</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Modal visible={returnModalOpen} transparent animationType="slide" onRequestClose={() => setReturnModalOpen(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 16 }}>
           <View style={{ backgroundColor: '#fff', borderRadius: 12, padding: 16, maxHeight: '92%' }}>
             <Text style={{ fontSize: 15, fontWeight: 'bold', textAlign: 'right', marginBottom: 6 }}>

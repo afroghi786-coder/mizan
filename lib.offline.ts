@@ -1478,8 +1478,6 @@ export async function generateInvoiceNumber(): Promise<string> {
   try {
     const d = new Date();
     const ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
-    const devId = (await AsyncStorage.getItem('@mizan_device_id')) || 'DEV';
-    const devShort = String(devId).slice(-4).toUpperCase();
     const grouped = (await getLocal<any[]>('sales_grouped')) || [];
     const rows = (await getLocal<any[]>('sales')) || [];
     const q = await getQueue();
@@ -1489,20 +1487,20 @@ export async function generateInvoiceNumber(): Promise<string> {
     q.forEach((item: any) => { if (item.op === 'createSale' && item.payload?.invoiceNumber) allInvs.add(String(item.payload.invoiceNumber)); });
     let maxN = 1000;
     for (const inv of allInvs) {
-      const m = String(inv).match(/(?:^|[-_])(\d{6})-(\d+)$/);
+      const m = String(inv).match(/^(\d{6})-(\d+)$/);
       if (m && m[1] === ds) {
         const n = parseInt(m[2], 10);
         if (n > maxN) maxN = n;
       }
     }
-    return devShort + '-' + ds + '-' + String(maxN + 1).padStart(4, '0');
+    return ds + '-' + String(maxN + 1).padStart(4, '0');
   } catch {
     const d = new Date();
-    return 'ERR-' + String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-1001';
+    return String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-1001';
   }
 }
 
-export async function generateCustomerCode(phone?: string, name?: string): Promise<string> {
+export async function generateCustomerCode(): Promise<string> {
   const salesGrouped = (await getLocal<any[]>('sales_grouped')) || [];
   const salesRaw = (await getLocal<any[]>('sales')) || [];
   const queue = await getQueue();
@@ -1513,22 +1511,10 @@ export async function generateCustomerCode(phone?: string, name?: string): Promi
     ...queue.filter((q: any) => q.op === 'createSale').map((q: any) => q.payload?.customerCode || ''),
   ];
   for (const ccode of all) {
-    const m = String(ccode).match(/^(?:OFF_)?M_(\d+)$/);
+    const m = String(ccode).match(/^M_(\d+)$/);
     if (m) { const n = +m[1]; if (n > maxN) maxN = n; }
   }
-  if (phone) {
-    try {
-      const parties = await getParties();
-      const p = (parties || []).find((x: any) => String(x.phone || '').replace(/[^0-9]/g, '') === String(phone).replace(/[^0-9]/g, ''));
-      if (p && p.code) return String(p.code);
-    } catch {}
-  }
-  try {
-    const { bridgeNextNumber } = await import('./lib.sheets');
-    const central = await bridgeNextNumber('customer', maxN);
-    if (central && central > maxN) return 'M_' + central;
-  } catch {}
-  return 'OFF_M_' + (maxN + 1);
+  return 'M_' + (maxN + 1);
 }
 
 
@@ -4998,6 +4984,12 @@ export async function updateSale(payload: { invoiceNumber: string; rows: any[]; 
   const oldRows = list.filter((r: any) => String(r.invoice_number) === payload.invoiceNumber);
   await recordInvoiceAudit('sales', payload.invoiceNumber, oldRows, newRows);
   await setLocal('sales', [...filtered, ...newRows]);
+  // __FIX_DIRTY_SALE__
+  try {
+    await setDirtyTables(['sales']);
+    const _gp = (await getLocal<any[]>('sales_grouped')) || [];
+    await setLocal('sales_grouped', _gp.filter((g: any) => g.invoice !== payload.invoiceNumber));
+  } catch(e) { console.warn('updateSale dirty err', e); }
   // __DEFER_CACHE__: به تعویق انداختن پاک‌سازی کش برای جلوگیری از فریز UI
   setTimeout(() => { try { _clearInvCache(); } catch(e) {} }, 50);
   try { _clearInvCache(); } catch(e) {}
@@ -5088,6 +5080,12 @@ export async function updatePurchase(payload: { invoiceNumber: string; rows: any
   const oldRows = list.filter((r: any) => String(r.invoice_number) === payload.invoiceNumber);
   await recordInvoiceAudit('purchases', payload.invoiceNumber, oldRows, newRows);
   await setLocal('purchases', [...filtered, ...newRows]);
+  // __FIX_DIRTY_PURCHASE__
+  try {
+    await setDirtyTables(['purchases']);
+    const _gp = (await getLocal<any[]>('purchases_grouped')) || [];
+    await setLocal('purchases_grouped', _gp.filter((g: any) => g.invoice !== payload.invoiceNumber));
+  } catch(e) { console.warn('updatePurchase dirty err', e); }
   try { _clearInvCache(); } catch(e) {}
 
   // UPDATE_GROUPED_PURCHASES — همگام‌سازی purchases_grouped با ویرایش جدید

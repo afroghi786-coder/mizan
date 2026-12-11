@@ -1,5 +1,5 @@
 // LedgerScreen.tsx — ترازنامه یکپارچه با مودال جامع (۱۹ ستون)
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef , useMemo} from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Platform, Share, Modal, TextInput } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { getLedgerData, getInvoiceDetail, getParties } from './lib.offline';
@@ -87,6 +87,15 @@ function cleanDesc(t: any) {
   return s;
 }
 
+const useDebouncedValue = (value: string, delay: number) => {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+  useEffect(() => {
+    const handler = setTimeout(() => setDebouncedValue(value), delay);
+    return () => clearTimeout(handler);
+  }, [value, delay]);
+  return debouncedValue;
+};
+
 export default function LedgerScreen({ onBack, showToast }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -110,6 +119,10 @@ export default function LedgerScreen({ onBack, showToast }) {
   
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [mainListPage, setMainListPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
+  useEffect(() => { setMainListPage(1); }, [debouncedSearchQuery, statusFilter]);
   const [activeTab, setActiveTab] = useState<'parties' | 'partners' | 'employees' | 'expenses'>('parties');
   const [selectedParty, setSelectedParty] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -280,18 +293,30 @@ export default function LedgerScreen({ onBack, showToast }) {
     return String(t.accountType || 'current') === partyFilter;
   });
 
-  const filteredData = data.filter((r) => {
+  const filteredData = useMemo(() => data.filter((r) => {
     const q = searchQuery.trim();
     if (!q) return true;
     if ((r.name || '').includes(q)) return true;
     if ((r.phone || '').includes(q)) return true;
     if ((r.allCodes || []).some((c) => String(c).includes(q))) return true;
     return false;
-  });
+  }), [data, debouncedSearchQuery]);
 
   const getDisplayData = () => {
     if (activeTab === 'parties') {
-      return filteredData.filter((r: any) => r.type !== 'شریک' && r.type !== 'کارمند' && r.type !== 'هزینه‌گیرنده');
+      
+    // فیلتر وضعیت
+    let filteredByStatus = filteredData;
+    if (statusFilter !== 'all') {
+      filteredByStatus = filteredData.filter((r: any) => {
+        const balance = Number(r.balance) || 0;
+        if (statusFilter === 'settled') return balance === 0;
+        if (statusFilter === 'we_owe') return balance < 0; // ما بدهکاریم
+        if (statusFilter === 'they_owe') return balance > 0; // ما بستانکاریم
+        return true;
+      });
+    }
+    return filteredByStatus.filter((r: any) => r.type !== 'شریک' && r.type !== 'کارمند' && r.type !== 'هزینه‌گیرنده');
     }
     if (activeTab === 'partners') {
       return filteredData.filter((r: any) => r.type === 'شریک');
@@ -689,8 +714,51 @@ export default function LedgerScreen({ onBack, showToast }) {
         <TouchableOpacity onPress={xlsAll} style={[s.btn, { backgroundColor: '#059669' }]}><Text style={s.btnTxt}>📊 اکسل</Text></TouchableOpacity>
       </View>
 
+      
+      {/* فیلتر وضعیت */}
+      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {[
+          { key: 'all', label: '📋 همه' },
+          { key: 'settled', label: '✅ تسویه' },
+          { key: 'we_owe', label: '🔴 ما بدهکاریم' },
+          { key: 'they_owe', label: '🟢 ما بستانکاریم' }
+        ].map((f) => (
+          <TouchableOpacity
+            key={f.key}
+            onPress={() => setStatusFilter(f.key)}
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 8,
+              backgroundColor: statusFilter === f.key ? '#7c3aed' : '#e2e8f0',
+              borderWidth: 1,
+              borderColor: statusFilter === f.key ? '#7c3aed' : '#cbd5e1'
+            }}
+          >
+            <Text style={{
+              color: statusFilter === f.key ? '#fff' : '#475569',
+              fontWeight: 'bold',
+              fontSize: 12
+            }}>{f.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       <View ref={ref} collapsable={false} style={{ backgroundColor: '#fff', padding: 8, borderRadius: 8, alignSelf: 'stretch', width: '100%' }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexGrow: 1, minWidth: '100%' }}>
+        
+                {/* هدر فریز شده */}
+                <View style={[s.thead, { backgroundColor: '#334155', marginBottom: 0 }]}>
+                  <Text style={[s.th, { width: 40, flex: 0.5, color: '#fff' }]}>#</Text>
+                  <Text style={[s.th, { flex: 1.5, color: '#fff' }]}>نوع</Text>
+                  <Text style={[s.th, { flex: 3, textAlign: 'right', paddingRight: 8, color: '#fff' }]}>نام طرف حساب</Text>
+                  <Text style={[s.th, { flex: 2, color: '#fff' }]}>کدها</Text>
+                  <Text style={[s.th, { flex: 2, color: '#fff' }]}>تلفن</Text>
+                  <Text style={[s.th, { flex: 1.5, color: '#fff' }]}>جمع بدهکار</Text>
+                  <Text style={[s.th, { flex: 1.5, color: '#fff' }]}>جمع بستانکار</Text>
+                  <Text style={[s.th, { flex: 1.5, color: '#fff' }]}>مانده</Text>
+                  <Text style={[s.th, { flex: 1.2, color: '#fff' }]}>وضعیت</Text>
+                </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexGrow: 1, minWidth: '100%' }}>
           <View style={{ flex: 1, minWidth: '100%' }}>
             {activeTab === 'parties' ? (
               <>
@@ -705,7 +773,7 @@ export default function LedgerScreen({ onBack, showToast }) {
                   <Text style={[s.th, { flex: 1.5 }]}>مانده</Text>
                   <Text style={[s.th, { flex: 1.2 }]}>وضعیت</Text>
                 </View>
-                {getDisplayData().map((r: any, i: number) => (
+                {getDisplayData().slice((mainListPage - 1) * 20, mainListPage * 20).map((r: any, i: number) => (
                   <TouchableOpacity key={i} onPress={() => openParty(r)} style={[s.trow, { flexDirection: 'row-reverse' }, i % 2 === 0 && { backgroundColor: '#f8fafc' }]}>
                     <Text style={[s.td, { width: 40, flex: 0.5 }]}>{i + 1}</Text>
                     <Text style={[s.td, { flex: 1.5, fontSize: 10, fontWeight: 'bold', color: r.type === 'مشتری' ? '#059669' : r.type === 'تأمین‌کننده' ? '#ea580c' : '#7c3aed' }]}>{r.type || '—'}</Text>
@@ -719,6 +787,31 @@ export default function LedgerScreen({ onBack, showToast }) {
                     <Text style={[s.td, { flex: 1.2, fontWeight: 'bold', color: r.balance > 0 ? '#dc2626' : r.balance < 0 ? '#059669' : '#64748b' }]}>{r.balance > 0 ? 'ما بستانکاریم' : r.balance < 0 ? 'ما بدهکاریم' : 'تسویه'}</Text>
                   </TouchableOpacity>
                 ))}
+
+                {/* صفحه‌بندی لیست اصلی طرف‌حساب‌ها */}
+                <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 15, marginTop: 15, marginBottom: 10 }}>
+                  <TouchableOpacity 
+                    disabled={mainListPage <= 1} 
+                    onPress={() => setMainListPage(p => Math.max(1, p - 1))} 
+                    style={{ backgroundColor: mainListPage <= 1 ? '#cbd5e1' : '#7c3aed', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 }}
+                  >
+                    <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 13 }}>◀ قبلی</Text>
+                  </TouchableOpacity>
+                  
+                  <Text style={{ color: '#475569', fontSize: 13, fontWeight: 'bold' }}>
+                    صفحه {toFaNum(mainListPage)} از {toFaNum(Math.max(1, Math.ceil(getDisplayData().length / 20)))}
+                    <Text style={{ fontSize: 11, color: '#64748b', fontWeight: 'normal' }}> (کل: {toFaNum(getDisplayData().length)})</Text>
+                  </Text>
+
+                  <TouchableOpacity 
+                    disabled={mainListPage >= Math.ceil(getDisplayData().length / 20)} 
+                    onPress={() => setMainListPage(p => p + 1)} 
+                    style={{ backgroundColor: mainListPage >= Math.ceil(getDisplayData().length / 20) ? '#cbd5e1' : '#7c3aed', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 }}
+                  >
+                    <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 13 }}>بعدی ▶</Text>
+                  </TouchableOpacity>
+                </View>
+
               </>
             ) : activeTab === 'partners' ? (
               <>

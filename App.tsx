@@ -296,16 +296,8 @@ async function getCustomerPreviousBalance(customerCode: string, currentInvoiceNu
 
 
 
-    // ═══ ۱. تلاش آنلاین ═══
-
+        // ═══ ۱. خواندن فقط از شیت/لوکال (Supabase حذف شد) ═══
     let allSales: any[] = [];
-    const locked = await isBusinessLocked();
-    if (!locked) {
-      try {
-        const { data } = await supabase.from('sales').select('*').eq('customer_code', customerCode);
-        if (data && data.length) allSales = data;
-      } catch {}
-    }
 
 
 

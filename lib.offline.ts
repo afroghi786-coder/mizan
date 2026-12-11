@@ -841,6 +841,7 @@ async function _localUpsertPurchase(payload: any) {
 
 export async function createSale(payload: any) {
   _clearInvCache();
+  try { if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:inventory-refresh')); } catch {}
   await _localUpsertSale(payload);
   if (await serverBusinessAllowed()) {
     try {
@@ -4936,6 +4937,7 @@ export async function clearAuditEvents(): Promise<void> {
 
 export async function updateSale(payload: { invoiceNumber: string; rows: any[]; meta?: any }) {
   _clearInvCache();
+  try { if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:inventory-refresh')); } catch {}
   if (await hasActiveReturns(payload.invoiceNumber, 'sales')) {
     throw new Error('برای این فاکتور برگشت فعال وجود دارد. ابتدا برگشت‌ها را حذف کنید.');
   }

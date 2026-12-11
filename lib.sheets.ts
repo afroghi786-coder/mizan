@@ -456,6 +456,29 @@ export async function pullBridgeTables(onProgress?: (done: number, total: number
     else if (PULL_LOCAL_KEYS[tab]) r = await mergeList(PULL_LOCAL_KEYS[tab], rows);
 
     added += r.added; updated += r.updated; removed += r.removed;
+    // __REBUILD_ALL_SALES_FULL__
+    if (tab === 'sales') {
+      try {
+        const _g = await AsyncStorage.getItem('@mizan_local_sales_grouped');
+        const _s = await AsyncStorage.getItem('@mizan_local_sales');
+        const _grouped = _g ? JSON.parse(_g) : [];
+        const _rows = _s ? JSON.parse(_s) : [];
+        const _all = [..._rows, ..._grouped];
+        await AsyncStorage.setItem('@mizan_local_all_sales_full', JSON.stringify(_all));
+        await AsyncStorage.setItem('@mizan_local_all_sales_for_lookup', JSON.stringify(_all));
+        console.log('[REBUILD] all_sales_full rebuilt:', _all.length);
+      } catch {}
+    }
+    if (tab === 'purchases') {
+      try {
+        const _g = await AsyncStorage.getItem('@mizan_local_purchases_grouped');
+        const _s = await AsyncStorage.getItem('@mizan_local_purchases');
+        const _grouped = _g ? JSON.parse(_g) : [];
+        const _rows = _s ? JSON.parse(_s) : [];
+        const _all = [..._rows, ..._grouped];
+        await AsyncStorage.setItem('@mizan_local_all_purchases_full', JSON.stringify(_all));
+      } catch {}
+    }
     done++;
     if (onProgress) onProgress(done, total, tab);
   }

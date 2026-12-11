@@ -8139,19 +8139,15 @@ function SearchSection({ showToast, onReturnSaved }: any) {
 
 
 
-  const remove = async (inv: string, type: string) => { try { if (typeof Keyboard !== 'undefined') Keyboard.dismiss(); if (typeof window !== 'undefined' && window.electronAPI) { window.electronAPI.releaseFocus(); } } catch {} 
-    const ok = await confirmMsg('حذف', 'فاکتور ' + inv + ' حذف شود؟');
-    if (!ok) return;
-    try {
-      if (type === 'sales') {
-        await deleteSale(inv);
-      } else {
-        await deletePurchase(inv);
-      }
-      showToast('✅ حذف شد');
+  const remove = async (inv: string, type: string) => {
+      const ok = await confirmMsg('حذف', `آیا از حذف فاکتور ${inv} مطمئن هستید؟`);
+      if (!ok) return;
+      showToast('⏳ در حال حذف...');
+      if (type === 'sales') await deleteSale(inv);
+      else await deletePurchase(inv);
+      showToast('✅ فاکتور حذف شد');
       load();
-    } catch (e: any) { showToast(e.message || 'خطا در حذف', true); }
-  };
+    };
 
 
 

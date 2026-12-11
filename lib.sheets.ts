@@ -388,6 +388,16 @@ export async function syncPrivateTables(onProgress?: (done: number, total: numbe
     let _arrT: any[] = [];
     try { _arrT = _rawT ? JSON.parse(_rawT) : []; } catch { _arrT = []; }
     if (Array.isArray(_arrT) && _arrT.length) {
+      // __SYNCED_TOMBSTONES__: خواندن لیست مواردی که قبلاً از شیت حذف شده‌اند
+      let _syncedSet = new Set<string>();
+      try {
+        const _rawSync = await AsyncStorage.getItem('@mizan_tombstones_synced');
+        if (_rawSync) {
+          const _syncedArr = JSON.parse(_rawSync);
+          for (const _sk of _syncedArr) _syncedSet.add(String(_sk));
+        }
+      } catch {}
+
       const _byTable: Record<string, string[]> = {};
       for (const _t of _arrT) {
         if (!_t) continue;
@@ -395,8 +405,10 @@ export async function syncPrivateTables(onProgress?: (done: number, total: numbe
         const _k = String(_t.key || '').trim();
         if (!_tab || !_k) continue;
         if (_tab === '_deleted' || _tab === '_audit') continue;
-        // فقط فروش و خرید مثل قبل خودکار از شیت حذف شوند
         if (_tab !== 'sales' && _tab !== 'purchases') continue;
+        // __SYNCED_TOMBSTONES__: اگر قبلاً از شیت حذف شده، دوباره تلاش نکن
+        const _fullKey = _tab + '||' + _k;
+        if (_syncedSet.has(_fullKey)) continue;
         if (!_byTable[_tab]) _byTable[_tab] = [];
         _byTable[_tab].push(_k);
       }
@@ -472,6 +484,11 @@ export async function pullBridgeTables(onProgress?: (done: number, total: number
         try {
           await bridgeDeleteTable(_tab, _keys);
           console.log('[PULL_DELETE] حذف از شیت:', _tab, 'کلیدها:', _keys.length);
+          // __SYNCED_TOMBSTONES__: ثبت به عنوان "سینک‌شده" (بدون حذف از لیست بازیابی)
+          try {
+            for (const _k of _keys) _syncedSet.add(_tab + '||' + _k);
+            await AsyncStorage.setItem('@mizan_tombstones_synced', JSON.stringify(Array.from(_syncedSet)));
+          } catch {}
         } catch (e: any) {
           console.log('[PULL_DELETE] خطا در حذف:', _tab, e?.message || e);
         }

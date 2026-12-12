@@ -1174,6 +1174,31 @@ export async function clearConflicts(): Promise<void> {
 async function mergeList(localKey: string, sheetRows: any[]) {
   const table = localKey.replace('@mizan_local_', '');
 
+  // __SPECIAL_RETURNS__: برای برگشت‌ها و تعدیلات، فیلدهای مهم را کپی کن
+  if (table === 'sales_returns' || table === 'purchase_returns' || table === 'stock_adjustments') {
+    const rawLocal = await AsyncStorage.getItem(localKey);
+    let localArr: any[] = [];
+    try { localArr = rawLocal ? JSON.parse(rawLocal) : []; } catch { localArr = []; }
+    if (!Array.isArray(localArr)) localArr = [];
+    const localMap = new Map<string, any>();
+    for (const r of localArr) {
+      const k = String(r.local_id || r.id || r.return_number || r.adjustment_id || '');
+      if (k) localMap.set(k, r);
+    }
+    for (const row of sheetRows || []) {
+      const k = String(row.local_id || row.id || row.return_number || row.adjustment_id || '');
+      if (!k) continue;
+      const existing = localMap.get(k);
+      if (!existing) {
+        localMap.set(k, row);
+      } else {
+        localMap.set(k, { ...existing, ...row });
+      }
+    }
+    await AsyncStorage.setItem(localKey, JSON.stringify(Array.from(localMap.values())));
+    return { added: 0, updated: 0, removed: 0 };
+  }
+
   if (table === 'parties') {
     const rawLocal = await AsyncStorage.getItem(localKey);
     let localArr: any[] = [];
@@ -1332,7 +1357,7 @@ function buildGroupedFromSheet(rows: any[]): any[] {
     if (!map[key]) {
       map[key] = {
         invoice: inv,
-        date: r.date || '',
+        date: r.date_reg || r.date_factor || r.date || '',
         name: r.name || '',
         phone: r.phone || '',
         customerCode: r.customerCode || r.customer_code || '',

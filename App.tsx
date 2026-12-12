@@ -794,7 +794,7 @@ export default function App() {
       return () => document.removeEventListener('mizan:blur-after-action', handleBlurAfterAction);
     }
     // __AUTO_SYNC_START__: فعال‌سازی سینک خودکار هر ۱۵ ثانیه
-  try { startAutoSync(); } catch {}
+  try { if (typeof startAutoSync === 'function') startAutoSync(); } catch {}
   return () => { try { stopAutoSync(); } catch {} };
 }, []);
 

@@ -1337,9 +1337,9 @@ function buildGroupedFromSheet(rows: any[]): any[] {
         phone: r.phone || '',
         customerCode: r.customerCode || r.customer_code || '',
         supplierCode: r.supplierCode || r.supplier_code || '',
-        total: Number(r.total) || 0,
-        paid: Number(r.paid) || 0,
-        invoiceDiscount: Number(r.invoiceDiscount ?? r.invoice_discount ?? 0) || 0,
+        total: 0,
+        paid: 0,
+        invoiceDiscount: 0,
         manual: r.manual || r.manual_invoice || '',
         bank: r.bank || r.bank_name || '',
         holder: r.holder || r.account_holder || '',
@@ -1355,6 +1355,23 @@ function buildGroupedFromSheet(rows: any[]): any[] {
         items: [],
       };
     }
+    // __SMART_FIELDS__: هر فیلد را از هر ردیفی که مقدار دارد بگیر
+    if (r.date) map[key].date = r.date;
+    if (r.name) map[key].name = r.name;
+    if (r.phone) map[key].phone = r.phone;
+    if (r.customerCode || r.customer_code) map[key].customerCode = r.customerCode || r.customer_code;
+    if (r.supplierCode || r.supplier_code) map[key].supplierCode = r.supplierCode || r.supplier_code;
+    if (r.bank || r.bank_name) map[key].bank = r.bank || r.bank_name;
+    if (r.holder || r.account_holder) map[key].holder = r.holder || r.account_holder;
+    if (r.holderCode || r.account_holder_code || r.payer_code) map[key].holderCode = r.holderCode || r.account_holder_code || r.payer_code;
+    if (r.shipping) map[key].shipping = r.shipping;
+    if (r.note || r.description) map[key].note = r.note || r.description;
+    if (r.manual || r.manual_invoice) map[key].manual = r.manual || r.manual_invoice;
+    if (r.depositDate || r.deposit_date) map[key].depositDate = r.depositDate || r.deposit_date;
+    if (r.invoiceDiscount || r.invoice_discount) map[key].invoiceDiscount = Number(r.invoiceDiscount ?? r.invoice_discount ?? 0) || 0;
+    if (r.paid) map[key].paid = Number(r.paid) || 0;
+    if (r.total) map[key].total = Number(r.total) || 0;
+
     let rowItems = r.items;
     if (typeof rowItems === 'string') {
       try { rowItems = JSON.parse(rowItems); } catch { rowItems = null; }
@@ -1386,6 +1403,21 @@ function buildGroupedFromSheet(rows: any[]): any[] {
     };
     if (it.modelCode || it.modelName || it.quantity || it.priceUnit) {
       map[key].items.push(it);
+    }
+  }
+  // __CALC_TOTAL__: محاسبه total و paid از items (اگر خالی بود)
+  for (const key of Object.keys(map)) {
+    const g = map[key];
+    if (!g.total || g.total === 0) {
+      g.total = (g.items || []).reduce((sum: number, it: any) => {
+        const q = Number(it.quantity) || 0;
+        const p = Number(it.priceUnit) || 0;
+        const d = Number(it.discount) || 0;
+        return sum + Math.max(0, q * p - q * d);
+      }, 0) - (Number(g.invoiceDiscount) || 0);
+    }
+    if (!g.paid || g.paid === 0) {
+      g.paid = (g.items || []).reduce((sum: number, it: any) => sum + (Number(it.payment) || 0), 0);
     }
   }
   return Object.values(map);

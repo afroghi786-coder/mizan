@@ -689,6 +689,15 @@ export async function startAutoSync() {
       setTimeout(() => startAutoSync(), 2000);
       return;
     }
+    // __CHECK_BRIDGE__: اگر تنظیمات واسط امن آماده نبود، ۳ ثانیه بعد دوباره تلاش کن
+    try {
+      const cfg = await getBridgeConfig();
+      if (!cfg.url || !cfg.key) {
+        console.log('[AUTO_SYNC] تنظیمات واسط امن آماده نیست، ۳ ثانیه دیگر تلاش می‌کنم...');
+        setTimeout(() => startAutoSync(), 3000);
+        return;
+      }
+    } catch {}
     
     const rawInt = await AsyncStorage.getItem('@mizan_sync_interval');
     const rawUnit = await AsyncStorage.getItem('@mizan_sync_interval_unit');
@@ -1330,6 +1339,7 @@ function buildGroupedFromSheet(rows: any[]): any[] {
         supplierCode: r.supplierCode || r.supplier_code || '',
         total: Number(r.total) || 0,
         paid: Number(r.paid) || 0,
+        invoiceDiscount: Number(r.invoiceDiscount ?? r.invoice_discount ?? 0) || 0,
         manual: r.manual || r.manual_invoice || '',
         bank: r.bank || r.bank_name || '',
         holder: r.holder || r.account_holder || '',
@@ -1355,6 +1365,7 @@ function buildGroupedFromSheet(rows: any[]): any[] {
           quantity: Number(it2.quantity) || 0,
           priceUnit: Number(it2.priceUnit != null ? it2.priceUnit : it2.price_unit) || 0,
           payment: Number(it2.payment) || 0,
+          discount: Number(it2.discount ?? it2.discount_base_unit ?? 0) || 0,
           description: it2.description || '',
           shelf: it2.shelf || '',
         });
@@ -1367,6 +1378,7 @@ function buildGroupedFromSheet(rows: any[]): any[] {
       quantity: Number(r.quantity) || 0,
       priceUnit: Number(r.price_unit) || 0,
       payment: Number(r.payment) || 0,
+      discount: Number(r.discount ?? r.discount_base_unit ?? 0) || 0,
       description: r.description || '',
       shelf: r.shelf || '',
     };

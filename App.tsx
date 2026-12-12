@@ -794,8 +794,12 @@ export default function App() {
       return () => document.removeEventListener('mizan:blur-after-action', handleBlurAfterAction);
     }
     // __AUTO_SYNC_START__: فعال‌سازی سینک خودکار هر ۱۵ ثانیه
-  try { if (typeof startAutoSync === 'function') startAutoSync(); } catch {}
+  
   return () => { try { stopAutoSync(); } catch {} };
+  // __AUTO_SYNC_SAFE__: فعال‌سازی سینک خودکار فقط برای وب و ویندوز (نه گوشی)
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try { if (typeof startAutoSync === 'function') startAutoSync(); } catch {}
+  }
 }, []);
 
   useEffect(() => {

@@ -638,6 +638,8 @@ function AutoSyncSettings() {
     try {
       AsyncStorage.setItem('@mizan_sync_interval', String(val));
       AsyncStorage.setItem('@mizan_sync_interval_unit', u);
+      // __AUTO_SYNC_RESTART__: ریستارت تایمر سینک خودکار با بازه جدید
+      try { if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:sync-interval-changed')); } catch {}
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('mizan:sync-settings-changed'));
     } catch {}
   };

@@ -671,12 +671,15 @@ let _autoSyncTimer: any = null;
 let _autoSyncRunning = false;
 if (typeof window !== 'undefined') {
   window.addEventListener('mizan:sync-settings-changed', () => { startAutoSync(); });
+window.addEventListener('mizan:sync-interval-changed', () => { startAutoSync(); });
 }
 
 export async function startAutoSync() {
+  // __RESTART_FULL__: تایمر قبلی را کاملاً پاک کن
   if (_autoSyncTimer) {
     clearInterval(_autoSyncTimer);
     _autoSyncTimer = null;
+    _autoSyncRunning = false;
   }
   try {
     const dest = await getSyncDestination();

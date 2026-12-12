@@ -680,15 +680,16 @@ export async function startAutoSync() {
   }
   try {
     const dest = await getSyncDestination();
+    // __FIX_AUTOSYNC_OFFLINE__: اگر آفلاین بود، ۲ ثانیه بعد دوباره تلاش کن (تایمر را نکش)
     if (dest === 'offline') {
-      console.log('[AUTO_SYNC] حالت آفلاین - غیرفعال');
+      console.log('[AUTO_SYNC] حالت آفلاین - تلاش مجدد در ۲ ثانیه...');
+      setTimeout(() => startAutoSync(), 2000);
       return;
     }
     
-    // خواندن زمان از حافظه
     const rawInt = await AsyncStorage.getItem('@mizan_sync_interval');
     const rawUnit = await AsyncStorage.getItem('@mizan_sync_interval_unit');
-    let intervalMs = 15000; // پیش‌فرض ۱۵ ثانیه
+    let intervalMs = 15000;
     if (rawInt && rawUnit) {
       const val = Number(rawInt);
       if (val > 0) {
@@ -699,6 +700,7 @@ export async function startAutoSync() {
     }
     
     console.log('[AUTO_SYNC] تایمر فعال شد - هر ' + (intervalMs/1000) + ' ثانیه');
+    window.__autosync_status = 'active';
     
     _autoSyncTimer = setInterval(async () => {
       if (_autoSyncRunning) return;
@@ -709,16 +711,20 @@ export async function startAutoSync() {
           _autoSyncRunning = false;
           return;
         }
-        console.log('[AUTO_SYNC] اجرای خودکار سینک...');
-        await syncByDestination();
+        console.log('[AUTO_SYNC] اجرای خودکار سینک (مثل دکمه دستی)...');
+        window.__autosync_status = 'syncing...';
+        await syncByDestination(); // دقیقاً همان تابعی که دکمه دستی اجرا می‌کند
+        window.__autosync_status = 'last sync: ' + new Date().toLocaleTimeString();
       } catch (e: any) {
         console.log('[AUTO_SYNC] خطا:', e?.message || e);
+        window.__autosync_status = 'error: ' + e?.message;
       } finally {
         _autoSyncRunning = false;
       }
     }, intervalMs);
   } catch (e: any) {
     console.log('[AUTO_SYNC] خطا در راه‌اندازی:', e?.message || e);
+    window.__autosync_status = 'init error';
   }
 }
 

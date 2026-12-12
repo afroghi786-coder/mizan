@@ -800,6 +800,18 @@ export default function App() {
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try { if (typeof startAutoSync === 'function') startAutoSync(); } catch {}
   }
+  // __AUTO_SYNC_RETRY__: تلاش خودکار برای فعال‌سازی سینک (هر ۵ ثانیه)
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const retryTimer = setInterval(() => {
+      try {
+        if (typeof startAutoSync === 'function') {
+          startAutoSync();
+        }
+      } catch {}
+    }, 5000);
+    // پاک‌سازی تایمر بعد از ۱ دقیقه (چون startAutoSync خودش تایمر اصلی را می‌سازد)
+    setTimeout(() => clearInterval(retryTimer), 60000);
+  }
 }, []);
 
   useEffect(() => {

@@ -1346,6 +1346,8 @@ function buildGroupedFromSheet(rows: any[]): any[] {
         holderCode: r.holderCode || r.account_holder_code || r.payer_code || '',
         depositDate: r.depositDate || r.deposit_date || '',
         shipping: r.shipping || '',
+        note: r.note || r.description || '',
+        description: r.description || '',
         local_id: r.local_id || inv,
         updated_at: r.updated_at || '',
         deleted_at: r.deleted_at || '',
@@ -1477,7 +1479,19 @@ async function mergeGroupedInvoices(localKey: string, rows: any[]) {
     }
 
     if (sheetIsNewer) {
-      localMap.set(k, { ...existing, ...g });
+      // __SMART_MERGE__: فیلدهای خالی g را نادیده بگیر (مشکل فیلدهای خالی)
+      const merged = { ...existing };
+      for (const key of Object.keys(g)) {
+        const val = (g as any)[key];
+        if (val !== null && val !== undefined && val !== '') {
+          (merged as any)[key] = val;
+        }
+      }
+      // __FIX_ITEMS__: اگر g.items خالی بود، items قبلی را نگه دار
+      if (!Array.isArray((g as any).items) || (g as any).items.length === 0) {
+        (merged as any).items = (existing as any).items || [];
+      }
+      localMap.set(k, merged);
       updated++;
     }
   }

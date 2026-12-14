@@ -1,5 +1,5 @@
 // LedgerScreen.tsx — ترازنامه یکپارچه با مودال جامع (۱۹ ستون)
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Platform, Share, Modal, TextInput } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { getLedgerData, getInvoiceDetail, getParties } from './lib.offline';
@@ -24,6 +24,15 @@ function _safeLedgerDate(input: any): string {
   return s;
 }
 
+
+const useDebouncedValue = (value: string, delay: number) => {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+  useEffect(() => {
+    const handler = setTimeout(() => setDebouncedValue(value), delay);
+    return () => clearTimeout(handler);
+  }, [value, delay]);
+  return debouncedValue;
+};
 
 const fmt = (n) => (Number(n) || 0).toLocaleString('en-US');
 const TYPE_LABEL = {
@@ -111,6 +120,7 @@ export default function LedgerScreen({ onBack, showToast }) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [mainListPage, setMainListPage] = useState(1);
   const [activeTab, setActiveTab] = useState<'parties' | 'partners' | 'employees' | 'expenses'>('parties');
   const [selectedParty, setSelectedParty] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -281,14 +291,18 @@ export default function LedgerScreen({ onBack, showToast }) {
     return String(t.accountType || 'current') === partyFilter;
   });
 
-  const filteredData = data.filter((r) => {
-    const q = searchQuery.trim();
+  useEffect(() => { setMainListPage(1); }, [searchQuery, statusFilter]);
+
+  const debouncedQ = useDebouncedValue(searchQuery, 250);
+
+  const filteredData = useMemo(() => data.filter((r) => {
+    const q = debouncedQ.trim();
     if (!q) return true;
     if ((r.name || '').includes(q)) return true;
     if ((r.phone || '').includes(q)) return true;
     if ((r.allCodes || []).some((c) => String(c).includes(q))) return true;
     return false;
-  });
+  }), [data, debouncedQ]);
 
   const getDisplayData = () => {
     if (activeTab === 'parties') {
@@ -314,6 +328,10 @@ export default function LedgerScreen({ onBack, showToast }) {
     }
     return filteredData.filter((r: any) => r.type === 'هزینه‌گیرنده');
   };
+
+  const allDisplayData = getDisplayData();
+  const paginatedData = allDisplayData.slice((mainListPage - 1) * 20, mainListPage * 20);
+  const totalPages = Math.max(1, Math.ceil(allDisplayData.length / 20));
 
   function treeGroupOf(t: any) {
     const cp = String(t?.counterpartType || '').toLowerCase();
@@ -744,7 +762,7 @@ export default function LedgerScreen({ onBack, showToast }) {
                   <Text style={[s.th, { flex: 1.5 }]}>مانده</Text>
                   <Text style={[s.th, { flex: 1.2 }]}>وضعیت</Text>
                 </View>
-                {getDisplayData().map((r: any, i: number) => (
+                {paginatedData.map((r: any, i: number) => (
                   <TouchableOpacity key={i} onPress={() => openParty(r)} style={[s.trow, { flexDirection: 'row-reverse' }, i % 2 === 0 && { backgroundColor: '#f8fafc' }]}>
                     <Text style={[s.td, { width: 40, flex: 0.5 }]}>{i + 1}</Text>
                     <Text style={[s.td, { flex: 1.5, fontSize: 10, fontWeight: 'bold', color: r.type === 'مشتری' ? '#059669' : r.type === 'تأمین‌کننده' ? '#ea580c' : '#7c3aed' }]}>{r.type || '—'}</Text>
@@ -772,7 +790,7 @@ export default function LedgerScreen({ onBack, showToast }) {
                   <Text style={[s.th, { flex: 1.5 }]}>مانده کل</Text>
                   <Text style={[s.th, { flex: 1.8 }]}>وضعیت</Text>
                 </View>
-                {getDisplayData().map((r: any, i: number) => (
+                {paginatedData.map((r: any, i: number) => (
                   <TouchableOpacity key={i} onPress={() => openParty(r)} style={[s.trow, { flexDirection: 'row-reverse' }, i % 2 === 0 && { backgroundColor: '#f8fafc' }]}>
                     <Text style={[s.td, { width: 40, flex: 0.5 }]}>{i + 1}</Text>
                     <Text style={[s.td, { flex: 2.5, textAlign: 'right', paddingRight: 8, color: '#2563eb', textDecorationLine: 'underline', fontWeight: 'bold' }]} numberOfLines={1}>{r.displayName || r.name}</Text>
@@ -797,7 +815,7 @@ export default function LedgerScreen({ onBack, showToast }) {
                   <Text style={[s.th, { flex: 1.5 }]}>مانده</Text>
                   <Text style={[s.th, { flex: 2 }]}>وضعیت</Text>
                 </View>
-                {getDisplayData().map((r: any, i: number) => (
+                {paginatedData.map((r: any, i: number) => (
                   <TouchableOpacity key={i} onPress={() => openParty(r)} style={[s.trow, { flexDirection: 'row-reverse' }, i % 2 === 0 && { backgroundColor: '#f8fafc' }]}>
                     <Text style={[s.td, { width: 40, flex: 0.5 }]}>{i + 1}</Text>
                     <Text style={[s.td, { flex: 3, textAlign: 'right', paddingRight: 8, color: '#2563eb', textDecorationLine: 'underline', fontWeight: 'bold' }]} numberOfLines={1}>{r.displayName || r.name}</Text>
@@ -821,7 +839,7 @@ export default function LedgerScreen({ onBack, showToast }) {
                   <Text style={[s.th, { flex: 1.5 }]}>مانده</Text>
                   <Text style={[s.th, { flex: 2 }]}>وضعیت</Text>
                 </View>
-                {getDisplayData().map((r: any, i: number) => (
+                {paginatedData.map((r: any, i: number) => (
                   <TouchableOpacity key={i} onPress={() => openParty(r)} style={[s.trow, { flexDirection: 'row-reverse' }, i % 2 === 0 && { backgroundColor: '#f8fafc' }]}>
                     <Text style={[s.td, { width: 40, flex: 0.5 }]}>{i + 1}</Text>
                     <Text style={[s.td, { flex: 3, textAlign: 'right', paddingRight: 8, color: '#2563eb', textDecorationLine: 'underline', fontWeight: 'bold' }]} numberOfLines={1}>{r.displayName || r.name}</Text>
@@ -835,9 +853,21 @@ export default function LedgerScreen({ onBack, showToast }) {
                 ))}
               </>
             )}
-            {getDisplayData().length === 0 && (<View style={{ padding: 20, alignItems: 'center' }}><Text style={{ color: '#64748b' }}>موردی یافت نشد</Text></View>)}
+            {allDisplayData.length === 0 && (<View style={{ padding: 20, alignItems: 'center' }}><Text style={{ color: '#64748b' }}>موردی یافت نشد</Text></View>)}
           </View>
-        </ScrollView>
+        
+
+            </ScrollView>
+{/* صفحه‌بندی */}
+            <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 12, paddingBottom: 8 }}>
+              <TouchableOpacity onPress={() => setMainListPage(p => Math.max(1, p - 1))} disabled={mainListPage <= 1} style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, backgroundColor: mainListPage <= 1 ? '#e2e8f0' : '#7c3aed', opacity: mainListPage <= 1 ? 0.5 : 1 }}>
+                <Text style={{ color: mainListPage <= 1 ? '#94a3b8' : '#fff', fontWeight: 'bold' }}>◀ قبلی</Text>
+              </TouchableOpacity>
+              <Text style={{ color: '#475569', fontSize: 12 }}>صفحه {mainListPage} از {totalPages}</Text>
+              <TouchableOpacity onPress={() => setMainListPage(p => Math.min(totalPages, p + 1))} disabled={mainListPage >= totalPages} style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, backgroundColor: mainListPage >= totalPages ? '#e2e8f0' : '#7c3aed', opacity: mainListPage >= totalPages ? 0.5 : 1 }}>
+                <Text style={{ color: mainListPage >= totalPages ? '#94a3b8' : '#fff', fontWeight: 'bold' }}>بعدی ▶</Text>
+              </TouchableOpacity>
+            </View>
       </View>
 
       <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
@@ -871,7 +901,6 @@ export default function LedgerScreen({ onBack, showToast }) {
 
                 {selectedParty?.type === 'کارمند' && (
                   <>
-                    <Text style={[s.td, { width: 90, fontSize: 9, color: '#b45309', fontWeight: 'bold' }]}>{fmt(Number(inv.discount) || 0)}</Text>
                     <Text style={s.infoTxt}><Text style={{ fontWeight: 'bold', color: '#059669' }}>جمع حقوق: </Text>{fmt(selectedParty?.totalCredit || 0)} {curLabel}</Text>
                     <Text style={s.infoTxt}><Text style={{ fontWeight: 'bold', color: '#1e40af' }}>جمع پرداخت: </Text>{fmt(selectedParty?.totalDebit || 0)} {curLabel}</Text>
                   </>
@@ -879,8 +908,7 @@ export default function LedgerScreen({ onBack, showToast }) {
 
                 {selectedParty?.type === 'هزینه‌گیرنده' && (
                   <>
-                    <Text style={[s.td, { width: 90, fontSize: 9, color: '#b45309', fontWeight: 'bold' }]}>{fmt(Number(inv.discount) || 0)}</Text>
-                    <Text style={s.infoTxt}><Text style={{ fontWeight: 'bold', color: '#059669' }}>جمع هزینه: </Text>{fmt(selectedParty?.totalCredit || 0)} {curLabel}</Text>
+                      <Text style={s.infoTxt}><Text style={{ fontWeight: 'bold', color: '#059669' }}>جمع هزینه: </Text>{fmt(selectedParty?.totalCredit || 0)} {curLabel}</Text>
                     <Text style={s.infoTxt}><Text style={{ fontWeight: 'bold', color: '#1e40af' }}>جمع پرداخت: </Text>{fmt(selectedParty?.totalDebit || 0)} {curLabel}</Text>
                   </>
                 )}

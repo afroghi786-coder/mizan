@@ -7497,6 +7497,7 @@ function UnpaidSection({ showToast }: any) {
 function NewOrderSection({ showToast }: any) {
 
   const [phone, setPhone] = useState('');
+  const [invoiceDiscount, setInvoiceDiscount] = useState(0);
 
   const [name, setName] = useState('');
 
@@ -7613,11 +7614,11 @@ if (f && f.found_as === 'party' && (f.customer_local_id || f.customer_code)) {
 
 const inv = await generateInvoiceNumber();
 
-      await createSale({ invoiceNumber: inv, customerCode: code, customerLocalId: partyLocalId, customerName: name, customerPhone: phone, customerAddress: address, shipping, items: valid, receiverName, receiverCode, receiverBank, receiverAccount });
+      await createSale({ invoiceNumber: inv, customerCode: code, customerLocalId: partyLocalId, customerName: name, customerPhone: phone, customerAddress: address, shipping, items: valid, invoiceDiscount: Number(invoiceDiscount) || 0, receiverName, receiverCode, receiverBank, receiverAccount });
 
       alertMsg('✅ موفق', 'ثبت شد: ' + inv);
 
-      setPhone(''); setName(''); setAddress(''); setShipping('');
+      setPhone(''); setName(''); setAddress(''); setShipping(''); setInvoiceDiscount(0);
 
       setItems([{ modelCode: '', modelName: '', quantity: 0, priceUnit: 0, payment: 0, description: '', depositDate: toStorageDateFull(new Date()), bankName: '', accountHolder: '', accountHolderCode: '', pack_size: 0, uom_label: '' }]);
 
@@ -7628,7 +7629,7 @@ const inv = await generateInvoiceNumber();
   };
 
 
-const __invDisc = Number((editing as any)?.invoiceDiscount) || 0;
+const __invDisc = Number(invoiceDiscount) || 0;
   return (
 
     <View>
@@ -7648,6 +7649,10 @@ const __invDisc = Number((editing as any)?.invoiceDiscount) || 0;
       <TextInput accessibilityLabel="اختیاری" style={[s.inp, { backgroundColor: C.input, color: C.text, borderColor: C.border }]} value={address} onChangeText={setAddress} placeholder="اختیاری" placeholderTextColor={C.textMut} />
 
       <Autocomplete label="🚚 باربری" value={shipping} onChange={setShipping} options={SHIPPINGS} placeholder="تایپ..." />
+
+      <EL text="💰 تخفیف کل فاکتور" style={[s.lbl, { color: C.textMut }]} />
+
+      <TextInput style={[s.inp, { backgroundColor: C.input, color: C.text, borderColor: C.border }]} value={String(invoiceDiscount || '')} onChangeText={(v) => setInvoiceDiscount(parseNum(v))} keyboardType="numeric" placeholder="0" placeholderTextColor={C.textMut} />
 
       <EL text="🧾 شماره فاکتور (خودکار)" style={[s.lbl, { color: C.textMut }]} />
 

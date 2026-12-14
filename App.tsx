@@ -95,6 +95,7 @@ import AssistantHome from './AssistantHome';
 import SupportSection from './SupportSection';
 import RecoveryPanel from './RecoveryPanel';
 import { syncByDestination, startAutoSync, stopAutoSync } from './lib.sheets';
+import ConferenceScreen from './ConferenceScreen';
 
 import { buildStandardHtml, shareHtmlAsPdf, printHtml, exportExcel, numToWords, currencyLabel, mizanSignaturesHtml, mizanComputerNoteHtml } from './lib.share';
 
@@ -1972,6 +1973,7 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
 
     { key: 'support', icon: '🎧', label: t('پشتیبانی') + (supportUnread > 0 ? ' (' + supportUnread + ')' : ''), color: '#0891b2' },
     { key: 'recovery', icon: '♻️', label: t('بازیابی'), color: '#059669' },
+    { key: 'conference', icon: '🎥', label: t('سالن کنفرانس'), color: '#0e7490' },
   ];
 
 
@@ -2072,7 +2074,7 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
 
       </View>
 
-      {tab !== 'exchange' && tab !== 'publicMarket' && tab !== 'aiAssistant' && tab !== 'settings' && tab !== 'mgr' && tab !== 'recovery' && !ledgerOpen && (
+     {tab !== 'exchange' && tab !== 'publicMarket' && tab !== 'aiAssistant' && tab !== 'settings' && tab !== 'mgr' && tab !== 'recovery' && tab !== 'conference' && !ledgerOpen && (
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.tabsBar, { backgroundColor: C.card }]} contentContainerStyle={s.tabsCont}>
 
@@ -2179,6 +2181,8 @@ function MainApp({ showToast, onCycleTheme, langTick }: any) {
           <RecoveryPanel showToast={showToast} onBack={() => setTab('dashboard')} />
         </View>
       )}
+
+      {tab === 'conference' && <ConferenceScreen onExitFullScreen={() => setTab('dashboard')} />}
 
       {tab === 'aiAssistant' && <BotUI showToast={showToast} onExit={() => setTab('dashboard')} onNavigate={Platform.OS !== 'web' ? setTab : undefined} />}
 

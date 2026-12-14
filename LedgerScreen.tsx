@@ -110,6 +110,7 @@ export default function LedgerScreen({ onBack, showToast }) {
   
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'parties' | 'partners' | 'employees' | 'expenses'>('parties');
   const [selectedParty, setSelectedParty] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -291,7 +292,19 @@ export default function LedgerScreen({ onBack, showToast }) {
 
   const getDisplayData = () => {
     if (activeTab === 'parties') {
-      return filteredData.filter((r: any) => r.type !== 'شریک' && r.type !== 'کارمند' && r.type !== 'هزینه‌گیرنده');
+      
+    // فیلتر وضعیت
+    let filteredByStatus = filteredData;
+    if (statusFilter !== 'all') {
+      filteredByStatus = filteredData.filter((r: any) => {
+        const balance = Number(r.balance) || 0;
+        if (statusFilter === 'settled') return balance === 0;
+        if (statusFilter === 'we_owe') return balance < 0;
+        if (statusFilter === 'they_owe') return balance > 0;
+        return true;
+      });
+    }
+    return filteredByStatus.filter((r: any) => r.type !== 'شریک' && r.type !== 'کارمند' && r.type !== 'هزینه‌گیرنده');
     }
     if (activeTab === 'partners') {
       return filteredData.filter((r: any) => r.type === 'شریک');
@@ -378,8 +391,8 @@ export default function LedgerScreen({ onBack, showToast }) {
       _p.push('<th style="width:10%">مانده</th><th style="width:10%">وضعیت</th>');
       _p.push('</tr></thead><tbody>');
       var tdSum = 0, tcSum = 0;
-      var rows = data.map(function(r, i) {
-        var st = r.balance > 0 ? 'طرف بدهکار' : r.balance < 0 ? 'ما بدهکار' : 'تسویه';
+      var rows = getDisplayData().map(function(r, i) {
+        var st = r.balance > 0 ? 'ما بستانکاریم' : r.balance < 0 ? 'ما بدهکاریم' : 'تسویه';
         var col = r.balance > 0 ? '#dc2626' : r.balance < 0 ? '#059669' : '#64748b';
         if (r.balance > 0) tdSum += r.balance;
         if (r.balance < 0) tcSum += Math.abs(r.balance);
@@ -453,7 +466,7 @@ export default function LedgerScreen({ onBack, showToast }) {
   const pdfAll = async () => { try { var r = await shareHtmlAsPdf(_buildHtml(false), 'ledger-' + Date.now() + '.pdf'); if (showToast) showToast(r.ok ? '✅ ' + r.message : '❌ ' + r.message, !r.ok); } catch (e) { if (showToast) showToast(e.message, true); } };
   const printAll = async () => { try { var r = await printHtml(_buildHtml(false)); if (showToast) showToast(r.ok ? '✅ ' + r.message : '❌ ' + r.message, !r.ok); } catch (e) { if (showToast) showToast(e.message, true); } };
   const imgAll = async () => { try { if (!ref.current) return; var uri = await captureRef(ref, { format: 'jpg', quality: 0.95 }); if (Platform.OS === 'web') { await Share.share({ message: 'ترازنامه', url: uri }); } else if (await require('expo-sharing').isAvailableAsync()) { await require('expo-sharing').shareAsync(uri); } } catch (e) { if (showToast) showToast(e.message, true); } };
-  const xlsAll = async () => { try { var rows = data.map((r, i) => ({ '#': i+1, 'نام': r.name, 'کدها': (r.allCodes||[]).join(', '), 'تلفن': r.phone, 'طرف بدهکار': r.totalDebit, 'ما بدهکار': r.totalCredit, 'مانده': Math.abs(r.balance), 'وضعیت': r.balance > 0 ? 'ما بستانکاریم' : r.balance < 0 ? 'ما بدهکاریم' : 'تسویه' })); var r2 = await exportExcel([{ name: 'ترازنامه', data: rows }], 'ledger-' + Date.now() + '.xlsx'); if (showToast) showToast(r2.ok ? '✅ ' + r2.message : '❌ ' + r2.message, !r2.ok); } catch (e) { if (showToast) showToast(e.message, true); } };
+  const xlsAll = async () => { try { var rows = getDisplayData().map((r, i) => ({ '#': i+1, 'نام': r.name, 'کدها': (r.allCodes||[]).join(', '), 'تلفن': r.phone, 'طرف بدهکار': r.totalDebit, 'ما بدهکار': r.totalCredit, 'مانده': Math.abs(r.balance), 'وضعیت': r.balance > 0 ? 'ما بستانکاریم' : r.balance < 0 ? 'ما بدهکاریم' : 'تسویه' })); var r2 = await exportExcel([{ name: 'ترازنامه', data: rows }], 'ledger-' + Date.now() + '.xlsx'); if (showToast) showToast(r2.ok ? '✅ ' + r2.message : '❌ ' + r2.message, !r2.ok); } catch (e) { if (showToast) showToast(e.message, true); } };
 
   const pdfParty = async () => { try { var r = await shareHtmlAsPdf(_buildHtml(true), 'statement-' + selectedParty.code + '.pdf'); if (showToast) showToast(r.ok ? '✅ ' + r.message : '❌ ' + r.message, !r.ok); } catch (e) { if (showToast) showToast(e.message, true); } };
   const printParty = async () => { try { var r = await printHtml(_buildHtml(true)); if (showToast) showToast(r.ok ? '✅ ' + r.message : '❌ ' + r.message, !r.ok); } catch (e) { if (showToast) showToast(e.message, true); } };
@@ -687,6 +700,32 @@ export default function LedgerScreen({ onBack, showToast }) {
         <TouchableOpacity onPress={printAll} style={[s.btn, { backgroundColor: '#0ea5e9' }]}><Text style={s.btnTxt}>🖨️ پرینت</Text></TouchableOpacity>
         <TouchableOpacity onPress={imgAll} style={[s.btn, { backgroundColor: '#f59e0b' }]}><Text style={s.btnTxt}>📤 تصویر</Text></TouchableOpacity>
         <TouchableOpacity onPress={xlsAll} style={[s.btn, { backgroundColor: '#059669' }]}><Text style={s.btnTxt}>📊 اکسل</Text></TouchableOpacity>
+      </View>
+
+      
+      {/* فیلتر وضعیت */}
+      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {[
+          { key: 'all', label: '📋 همه' },
+          { key: 'settled', label: '✅ تسویه' },
+          { key: 'we_owe', label: '🔴 ما بدهکاریم' },
+          { key: 'they_owe', label: '🟢 ما بستانکاریم' }
+        ].map((f) => (
+          <TouchableOpacity
+            key={f.key}
+            onPress={() => setStatusFilter(f.key)}
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 8,
+              backgroundColor: statusFilter === f.key ? '#7c3aed' : '#e2e8f0',
+              borderWidth: 1,
+              borderColor: statusFilter === f.key ? '#7c3aed' : '#cbd5e1'
+            }}
+          >
+            <Text style={{ color: statusFilter === f.key ? '#fff' : '#475569', fontWeight: 'bold', fontSize: 12 }}>{f.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       <View ref={ref} collapsable={false} style={{ backgroundColor: '#fff', padding: 8, borderRadius: 8, alignSelf: 'stretch', width: '100%' }}>

@@ -3,7 +3,6 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Modal, TextInput, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { getProducts } from './lib.offline';
 import { getParties, getBanks, getShippings } from './lib.offline';
-import { startUnifiedSalesBots, stopUnifiedSalesBots } from './lib.assistant.sales.unified';
 import { rubikaSendMessage, buildChannelPostText, rubikaSendPhoto, resetBotOffset, rubikaRemoveWebhook, forceFixBot, getBotLastError } from './lib.assistant.rubika';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from './lib.storage';
@@ -100,8 +99,8 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
           console.log('[SALES_UNIFIED] no active platform token');
           return;
         }
-        startUnifiedSalesBots();
-        console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
+        // [REMOVED] startUnifiedSalesBots() — کد قدیمی حذف شد
+console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
       } catch (e: any) {
         console.log('[SALES_UNIFIED_INIT_ERR]', e?.message || e);
       }
@@ -111,8 +110,8 @@ export default function AssistantHome({ showToast, InvoiceHost }: any) {
 
     return () => {
       alive = false;
-      try { stopUnifiedSalesBots(); } catch {}
-    };
+      // [REMOVED] stopUnifiedSalesBots() — کد قدیمی حذف شد
+};
   }, []);
 
   const [loading, setLoading] = useState(true);

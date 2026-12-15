@@ -65,7 +65,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "build:secure": "npx expo export -p web && node obfuscate.js",
+    "build:secure": "npx expo export -p web && node obfuscate.js && node -e \"try{require('fs').copyFileSync('public/_headers','dist/_headers')}catch(e){console.log('WARN:_headers copy failed')}\"",
     "deploy:secure": "npm run build:secure && npx wrangler pages deploy dist --project-name mizan-app"
   },
   "private": true

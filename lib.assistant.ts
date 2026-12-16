@@ -273,6 +273,9 @@ export async function issueAssistantInvoice(inv: any) {
     total: Number(inv.total || 0) || 0,
     paid: Number(inv.paid || 0) || 0,
     note: inv.note || '',
+    bank_name: inv.bank_name || '',
+    account_holder: inv.account_holder || '',
+    account_number: inv.account_number || '',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };

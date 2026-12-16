@@ -11314,6 +11314,27 @@ function InvoiceView({ invoice, prods, onBack, onNew, showToast, autoCapture, on
 
   const ref = useRef<View>(null);
 
+  // ✅ FIX: useEffect autoCapture (منتقل شده از PrintScreen)
+  useEffect(() => {
+    if (!autoCapture) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await new Promise(r => setTimeout(r, 2500));
+        if (cancelled) return;
+        const uri = await captureRef(ref, Platform.OS === 'web'
+          ? { format: 'png', quality: 1 }
+          : { format: 'jpg', quality: 0.95 });
+        if (!cancelled) onCaptured?.(uri || '');
+      } catch (e: any) {
+        console.log('[A5_CAPTURE_ERR]', e && e.message);
+        if (!cancelled) onCaptured?.('');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [autoCapture, invoice && invoice.current && invoice.current.invoiceNumber]);
+
+
   const c = invoice.customer, cur = invoice.current, tot = invoice.totals;
 
 

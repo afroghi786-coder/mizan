@@ -498,7 +498,7 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
   try {
     const cfgA5 = await getBotConfig();
     const admA5 = String((cfgA5 && cfgA5.rubika_admin_chat_id) || '').trim();
-    if (admA5 && admA5 !== id) { const __a5Res = await sendInvoiceImageA5(t, admA5, st, cc, inv, items, tot, __prev || {}); if (__a5Res && __a5Res.message_id) { try { const __cur = (await getLastInvInfo(id)) || {}; await saveLastInvInfo(id, { ...__cur, invoice_number: inv, customer_code: cc, customer_name: st.name || '', phone: st.phone || '', admin_message_id: __a5Res.message_id }); } catch {} } }
+    if (admA5 && admA5 !== id) { const __a5Res = await sendInvoiceImageA5(t, admA5, st, cc, inv, items, tot, __prev || {}); if (__a5Res && __a5Res.message_id) { try { const __cur = (await getLastInvInfo(id)) || {}; await saveLastInvInfo(id, { ...__cur, invoice_number: inv, customer_code: cc, customer_name: st.name || '', phone: st.phone || '', admin_message_id: __a5Res.message_id }); } catch {} try { const __mapRaw = await AsyncStorage.getItem('@mizan_admin_msg_map'); let __map: any = __mapRaw ? JSON.parse(__mapRaw) : {}; if (!__map || typeof __map !== 'object') __map = {}; __map[String(__a5Res.message_id)] = id; await AsyncStorage.setItem('@mizan_admin_msg_map', JSON.stringify(__map)); } catch {} } }
   } catch {}
 
 
@@ -562,6 +562,28 @@ function parsePaymentForm(rawText: string) {
     if ((m = t.match(/^کد مشتری\s*[:：]\s*(.*)$/))) { info.customerCode = m[1].trim(); continue; }
   }
   return info;
+}
+
+function __extractPaymentFreeText(text: string) {
+  try {
+    const raw = String(text || '').trim();
+    if (!raw) return { amount: '', bank: '', accountHolder: '' };
+    const latin = toLatin(raw);
+    const matches = latin.match(/\b\d{4,10}\b/g) || [];
+    const filtered = matches.filter((n: string) => !n.startsWith('0'));
+    const amount = filtered.length ? filtered.reduce((a: string, b: string) => Number(a) > Number(b) ? a : b) : '';
+    if (!amount) return { amount: '', bank: '', accountHolder: '' };
+    const persianAmount = amount.replace(/\d/g, (d: string) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+    let rest = raw.replace(new RegExp(amount, 'g'), ' ').replace(new RegExp(persianAmount, 'g'), ' ');
+    rest = rest.replace(/(تایید|شد|واریز|به|بانک|صاحب|حساب|ریال|تومان|افغانی|:)/g, ' ');
+    rest = rest.replace(/\s+/g, ' ').trim();
+    const words = rest.split(' ').filter(Boolean);
+    const bank = words.length >= 1 ? words[0] : '';
+    const accountHolder = words.length >= 2 ? words.slice(1).join(' ') : '';
+    return { amount, bank, accountHolder };
+  } catch {
+    return { amount: '', bank: '', accountHolder: '' };
+  }
 }
 
 async function savePayment(t: string, id: string, payment: any) {
@@ -854,9 +876,59 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
         const __cfg = await getBotConfig();
         const __adm = String((__cfg && __cfg.rubika_admin_chat_id) || '').trim();
         if (__adm && id === __adm) {
-          const __pay = parsePaymentForm(text);
-          if (__pay.amount && __pay.amount.length >= 3) {
+          let __pay: any = parsePaymentForm(text);
+          if (!__pay.amount || String(__pay.amount).length < 3) {
+            const __ft = __extractPaymentFreeText(text);
+            if (__ft && __ft.amount) {
+              __pay = { ...__pay, amount: String(__ft.amount), bank: __ft.bank || __pay.bank || '', accountHolder: __ft.accountHolder || __pay.accountHolder || '' };
+            }
+          }
+          if (__pay.amount && String(__pay.amount).length >= 3) {
             console.log('[ADMIN_REPLY] پردازش واریزی از ادمین:', __pay.amount, 'replyTo:', replyTo);
+            const __admId = String(replyTo);
+            let __foundChatId = '';
+            try {
+              const __mapRaw = await AsyncStorage.getItem('@mizan_admin_msg_map');
+              if (__mapRaw) {
+                const __map = JSON.parse(__mapRaw);
+                if (__map && __map[__admId]) __foundChatId = String(__map[__admId]);
+              }
+            } catch {}
+            if (__foundChatId) {
+              try {
+                const __rawPay = await AsyncStorage.getItem(K_PAYMENTS);
+                let __pays: any[] = __rawPay ? JSON.parse(__rawPay) : [];
+                if (!Array.isArray(__pays)) __pays = [];
+                __pays.push({
+                  id: 'PAY-' + Date.now(),
+                  chatId: __foundChatId,
+                  amount: __pay.amount,
+                  date: __pay.date || new Date().toISOString(),
+                  bank: __pay.bank || 'نامشخص',
+                  accountHolder: __pay.accountHolder || 'نامشخص',
+                  accountNumber: __pay.accountNumber || '',
+                  invoiceNumber: __pay.invoiceNumber || '',
+                  customerCode: __pay.customerCode || '',
+                  recordedAt: new Date().toISOString(),
+                  confirmedByAdmin: true,
+                });
+                await AsyncStorage.setItem(K_PAYMENTS, JSON.stringify(__pays));
+              } catch {}
+              await botSend(t, __adm, '✅ واریزی تایید و ثبت شد.\n' +
+                '💰 مبلغ: ' + Number(__pay.amount).toLocaleString() + ' افغانی\n' +
+                '🏦 بانک: ' + (__pay.bank || '-') + '\n' +
+                '👤 صاحب حساب: ' + (__pay.accountHolder || '-') + '\n' +
+                '🔢 شماره فاکتور: ' + (__pay.invoiceNumber || '-'), undefined, replyTo);
+              try {
+                await botSend(t, __foundChatId, '✅ واریزی شما تایید شد.\n' +
+                  '💰 مبلغ: ' + Number(__pay.amount).toLocaleString() + ' افغانی\n' +
+                  '🏦 بانک: ' + (__pay.bank || '-') + '\n' +
+                  '👤 صاحب حساب: ' + (__pay.accountHolder || '-'));
+              } catch {}
+            } else {
+              console.log('[ADMIN_REPLY] مشتری برای admin_message_id پیدا نشد:', __admId);
+              await botSend(t, __adm, '⚠️ مشتری برای این فاکتور پیدا نشد. لطفاً روی فاکتور صحیح ریپلای کنید.');
+            }
           }
         }
       }

@@ -22,6 +22,7 @@ import {
   getRoomTypeColor, getScoreBadge, isWeb, playNotificationSound,
   downloadBase64File
 } from './lib.conference.utils';
+import { Room as LiveKitRoom, RoomEvent, Track } from 'livekit-client';
 
 // ══════════════════════════════════════════════════════════
 //  کامپوننت ویدیو برای وب
@@ -301,6 +302,22 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
   const [classMode, setClassMode] = useState<ClassMode>(room.settings.classMode);
   const [myScore, setMyScore] = useState<UserScore | null>(null);
   const [isMyHandRaised, setIsMyHandRaised] = useState(false);
+  // ══════════════════════════════════════════════════════════
+  //  متغیرهای LiveKit (Crash-Proof)
+  // ══════════════════════════════════════════════════════════
+  const [livekitRoom, setLivekitRoom] = useState<LiveKitRoom | null>(null);
+  const [remoteParticipants, setRemoteParticipants] = useState<Map<string, any>>(new Map());
+  const [isConnected, setIsConnected] = useState(false);
+  const [showLivekitSettings, setShowLivekitSettings] = useState(false);
+  const [lkUrl, setLkUrl] = useState(() => {
+    try { return typeof localStorage !== 'undefined' ? localStorage.getItem('mizan_lk_url') || '' : ''; } catch { return ''; }
+  });
+  const [lkTeacherToken, setLkTeacherToken] = useState(() => {
+    try { return typeof localStorage !== 'undefined' ? localStorage.getItem('mizan_lk_teacher') || '' : ''; } catch { return ''; }
+  });
+  const [lkStudentToken, setLkStudentToken] = useState(() => {
+    try { return typeof localStorage !== 'undefined' ? localStorage.getItem('mizan_lk_student') || '' : ''; } catch { return ''; }
+  });
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
@@ -388,6 +405,74 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
     }
   }, [screenStream]);
 
+  // ══════════════════════════════════════════════════════════
+  //  توابع اتصال LiveKit
+  // ══════════════════════════════════════════════════════════
+  const connectToLiveKit = useCallback(async () => {
+    if (!lkUrl || (!lkTeacherToken && !lkStudentToken)) {
+      Alert.alert('خطا', 'لطفاً ابتدا URL و Token را در تنظیمات وارد کنید.');
+      return;
+    }
+
+    try {
+      const isTeacher = room.ownerId === profile.userId;
+      const tokenToUse = isTeacher ? lkTeacherToken : lkStudentToken;
+
+      const newRoom = new LiveKitRoom({
+        adaptiveStream: true,
+        dynacast: true,
+      });
+
+      newRoom.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        if (track.kind === Track.Kind.Video || track.kind === Track.Kind.Audio) {
+          setRemoteParticipants(prev => {
+            const next = new Map(prev);
+            const p = next.get(participant.identity) || { identity: participant.identity, name: participant.name || participant.identity, tracks: [] };
+            p.tracks.push(track);
+            next.set(participant.identity, p);
+            return next;
+          });
+        }
+      });
+
+      newRoom.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+        setRemoteParticipants(prev => {
+          const next = new Map(prev);
+          const p = next.get(participant.identity);
+          if (p) {
+            p.tracks = p.tracks.filter((t) => t !== track);
+            if (p.tracks.length === 0) next.delete(participant.identity);
+            else next.set(participant.identity, p);
+          }
+          return next;
+        });
+      });
+
+      await newRoom.connect(lkUrl, tokenToUse);
+
+      if (localStream) {
+        await newRoom.localParticipant.setCameraEnabled(!isVideoOff);
+        await newRoom.localParticipant.setMicrophoneEnabled(!isMuted);
+      }
+
+      setLivekitRoom(newRoom);
+      setIsConnected(true);
+      Alert.alert('موفق', '✅ به سالن کنفرانس متصل شدید');
+    } catch (e) {
+      console.error('LiveKit Connection Error:', e);
+      Alert.alert('خطای اتصال', 'لطفاً URL و Token را بررسی کنید.\n' + e.message);
+    }
+  }, [lkUrl, lkTeacherToken, lkStudentToken, room.ownerId, profile.userId, localStream, isVideoOff, isMuted]);
+
+  const disconnectFromLiveKit = useCallback(async () => {
+    if (livekitRoom) {
+      await livekitRoom.disconnect();
+      setLivekitRoom(null);
+      setIsConnected(false);
+      setRemoteParticipants(new Map());
+    }
+  }, [livekitRoom]);
+
   useEffect(() => {
     return () => {
       if (localStream) localStream.getTracks().forEach(t => t.stop());
@@ -474,6 +559,22 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
           <TouchableOpacity style={[s.headerBtn, { backgroundColor: '#d97706' }]} onPress={() => setShowHandRaises(!showHandRaises)}>
             <Text style={s.headerBtnTxt}>✋ {handRaises.filter(h => h.status === 'pending').length}</Text>
           </TouchableOpacity>
+          {/* دکمه‌های LiveKit */}
+          {room.ownerId === profile.userId && (
+            <TouchableOpacity style={[s.headerBtn, { backgroundColor: '#0891b2' }]} onPress={() => setShowLivekitSettings(true)}>
+              <Text style={s.headerBtnTxt}>⚙️ تنظیمات</Text>
+            </TouchableOpacity>
+          )}
+          
+          {!isConnected ? (
+            <TouchableOpacity style={[s.headerBtn, { backgroundColor: '#059669' }]} onPress={connectToLiveKit}>
+              <Text style={s.headerBtnTxt}>🔗 اتصال</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={[s.headerBtn, { backgroundColor: '#dc2626' }]} onPress={disconnectFromLiveKit}>
+              <Text style={s.headerBtnTxt}>❌ قطع</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -550,6 +651,32 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
               )}
             </View>
 
+            {/* نمایش ویدیوهای شرکت‌کنندگان دیگر */}
+            {Array.from(remoteParticipants.values()).map((participant, idx) => (
+              <View key={participant.identity} style={s.localVideoBox}>
+                <Text style={s.videoLabel}>👤 {participant.name}</Text>
+                {participant.tracks.map((track, tIdx) => {
+                  if (track.kind === 'video') {
+                    return (
+                      <WebVideo
+                        key={tIdx}
+                        ref={(el) => {
+                          if (el && track) {
+                            el.srcObject = new MediaStream([track.mediaStreamTrack]);
+                            el.play().catch(() => {});
+                          }
+                        }}
+                        autoPlay
+                        playsInline
+                        style={s.video as any}
+                      />
+                    );
+                  }
+                  return null;
+                })}
+              </View>
+            ))}
+
             {screenStream && (
               <View style={s.screenShareBox}>
                 <Text style={s.videoLabel}>🖥️ در حال اشتراک‌گذاری صفحه</Text>
@@ -625,6 +752,46 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
               {isMyHandRaised ? '✋ دست شما بلند است (برای پایین آوردن کلیک کنید)' : '✋ درخواست صحبت'}
             </Text>
           </TouchableOpacity>
+        </View>
+      )}
+
+      
+      {/* مودال تنظیمات LiveKit */}
+      {showLivekitSettings && (
+        <View style={s.fileViewerOverlay}>
+          <View style={[s.fileViewerContent, { height: 'auto', maxHeight: '80%', padding: 0 }]}>
+            <View style={s.fileViewerHeader}>
+              <Text style={s.fileViewerTitle}>⚙️ تنظیمات اتصال LiveKit</Text>
+              <TouchableOpacity style={s.closeBtn} onPress={() => setShowLivekitSettings(false)}>
+                <Text style={s.closeBtnTxt}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ padding: 16 }}>
+              <Text style={{ color: '#94a3b8', fontSize: 11, marginBottom: 4 }}>🌐 LiveKit URL</Text>
+              <TextInput style={s.input} value={lkUrl} onChangeText={setLkUrl} placeholder="wss://..." autoCapitalize="none" />
+              
+              <Text style={{ color: '#94a3b8', fontSize: 11, marginBottom: 4, marginTop: 12 }}>🔑 Token استاد (اگر میزبان هستید)</Text>
+              <TextInput style={[s.input, { minHeight: 60 }]} value={lkTeacherToken} onChangeText={setLkTeacherToken} placeholder="eyJhbGci..." multiline autoCapitalize="none" />
+              
+              <Text style={{ color: '#94a3b8', fontSize: 11, marginBottom: 4, marginTop: 12 }}>🔑 Token شاگرد (اختیاری)</Text>
+              <TextInput style={[s.input, { minHeight: 60 }]} value={lkStudentToken} onChangeText={setLkStudentToken} placeholder="eyJhbGci..." multiline autoCapitalize="none" />
+
+              <TouchableOpacity 
+                style={[s.btn, { backgroundColor: '#059669', marginTop: 10 }]} 
+                onPress={() => {
+                  try {
+                    localStorage.setItem('mizan_lk_url', lkUrl);
+                    localStorage.setItem('mizan_lk_teacher', lkTeacherToken);
+                    localStorage.setItem('mizan_lk_student', lkStudentToken);
+                  } catch (e) { console.error('localStorage error:', e); }
+                  setShowLivekitSettings(false);
+                  Alert.alert('ذخیره شد', 'تنظیمات با موفقیت ذخیره شدند.');
+                }}
+              >
+                <Text style={s.btnTxt}>💾 ذخیره تنظیمات</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
         </View>
       )}
 

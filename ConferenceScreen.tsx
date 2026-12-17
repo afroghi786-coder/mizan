@@ -22,6 +22,7 @@ import {
   getRoomTypeColor, getScoreBadge, isWeb, playNotificationSound,
   downloadBase64File
 } from './lib.conference.utils';
+import { Room as LiveKitRoom, RoomEvent, Track } from 'livekit-client';
 
 // ══════════════════════════════════════════════════════════
 //  کامپوننت ویدیو برای وب
@@ -317,20 +318,6 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
   const [lkStudentToken, setLkStudentToken] = useState(() => {
     try { return typeof localStorage !== 'undefined' ? localStorage.getItem('mizan_lk_student') || '' : ''; } catch { return ''; }
   });
-  // LiveKit - فقط در وب و ویندوز (جلوگیری از کرش موبایل)
-  const LiveKitModule = React.useMemo(() => {
-    if (Platform.OS !== 'web') return null;
-    try {
-      return require('livekit-client');
-    } catch (e) {
-      console.warn('[LiveKit] بارگذاری ممکن نیست:', e);
-      return null;
-    }
-  }, []);
-  const LiveKitRoom = LiveKitModule?.Room;
-  const RoomEvent = LiveKitModule?.RoomEvent;
-  const Track = LiveKitModule?.Track;
-
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
@@ -478,7 +465,6 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
   }, [lkUrl, lkTeacherToken, lkStudentToken, room.ownerId, profile.userId, localStream, isVideoOff, isMuted]);
 
   const disconnectFromLiveKit = useCallback(async () => {
-    if (Platform.OS !== 'web') return;
     if (livekitRoom) {
       await livekitRoom.disconnect();
       setLivekitRoom(null);

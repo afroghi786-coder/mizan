@@ -157,7 +157,16 @@ export async function rubikaSendPhoto(token: string, chatId: string, imageUri: s
     const isOk = sendData?.ok === true || sendData?.status === 'OK' || sendData?.status === 'ok';
     if (!isOk) return { ok: false, error: String(sendData?.description || sendData?.status || 'ارسال عکس ناموفق'), raw: sendTxt.slice(0, 800) };
 
-    const msgId = String(sendData?.result?.message_id || sendData?.result?.message?.message_id || '');
+    const msgId = String(
+      sendData?.result?.message_id ||
+      sendData?.result?.message?.message_id ||
+      sendData?.message_id ||
+      sendData?.message?.message_id ||
+      sendData?.data?.message_id ||
+      sendData?.data?.message?.message_id ||
+      ''
+    );
+    console.log('[SENDPHOTO_MSGID]', { msgId, sendDataKeys: sendData ? Object.keys(sendData) : [] });
     return { ok: true, message_id: msgId };
   } catch (e: any) {
     return { ok: false, error: e?.message || 'خطا در ارسال عکس' };

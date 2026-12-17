@@ -184,7 +184,9 @@ async function botSend(token: string, chatId: string, text: string, keypad?: any
     const d: any = r.data || {};
     const msgId = String(d.message_id || (d.data && d.data.message_id) || (d.result && d.result.message_id) || '');
     console.log('[BOT_SENT_OK]', chatId.substring(0, 15), r.status === 'OK' ? '(sent)' : '(fallback plain)');
-    return msgId;
+      const __msgId = String(r.data?.message_id || r.data?.data?.message_id || r.data?.result?.message_id || '');
+      console.log('[BOT_SEND_MSGID]', { msgId: __msgId, keys: Object.keys(r.data || {}), preview: JSON.stringify(r.data || {}).substring(0, 200) });
+      return __msgId;
   });
 }
 
@@ -265,6 +267,34 @@ async function addAndNext(t: string, id: string, code: string, name: string, pri
 }
 
 /* ---------------- صدور فاکتور ---------------- */
+async function __mzCreateBotCustomerCode(phone: string, name: string, address: string, shipping: string): Promise<string> {
+  const p = String(phone || '').replace(/[^0-9]/g, '');
+  if (!p) return 'BOT_' + String(Date.now()).slice(-6);
+  try {
+    const offline: any = await import('./lib.offline');
+    const parties = (await offline.getParties()) || [];
+    const found = parties.find((x: any) => String(x.phone || '').replace(/[^0-9]/g, '') === p);
+    if (found && (found.code || found.local_id)) {
+      return String(found.code || found.local_id);
+    }
+    let maxNum = 0;
+    for (const x of parties) {
+      const m = String(x.code || '').match(/^BOT_(\d+)$/);
+      if (m) { const n = parseInt(m[1], 10); if (n > maxNum) maxNum = n; }
+    }
+    const nextCode = 'BOT_' + String(maxNum + 1).padStart(4, '0');
+    const party = { code: nextCode, name: name || '', phone: p, address: address || '', type: 'customer' };
+    try {
+      if (typeof offline.createParty === 'function') await offline.createParty(party);
+      else if (typeof offline.addParty === 'function') await offline.addParty(party);
+      else if (typeof offline.upsertParty === 'function') await offline.upsertParty(party);
+    } catch {}
+    return nextCode;
+  } catch {
+    return 'BOT_' + String(Date.now()).slice(-6);
+  }
+}
+
 async function getCustomerPreviousBalanceLocal(customerCode: string, currentInvoiceNumber: string) {
   try {
     const { getLocal } = await import('./lib.offline');
@@ -416,10 +446,10 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
       const f2 = await findCustomerByPhoneOffline(st.phone || '');
       if (f2) cc = String(f2.customer_code || f2.code || '');
     }
-    if (!cc) cc = await generateCustomerCode();
+    if (!cc) cc = await __mzCreateBotCustomerCode(st.phone || '', st.name || '', st.address || '', st.shipping || '');
     __prev = await getCustomerPreviousBalanceLocal(cc, '');
   } catch {
-    cc = cc || ('M' + Date.now());
+    cc = cc || ('BOT_' + String(Date.now()).slice(-6));
   }
 
   let inv = '';
@@ -441,24 +471,10 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
       source: 'rubika',
     });
   } catch (e: any) { console.log('[INV_ERR]', e && e.message); }
-  try {
-    const { createSale } = await import('./lib.offline');
-    await createSale({
-      invoiceNumber: inv,
-      customerCode: cc,
-      customerName: String(st.name || ''),
-      customerPhone: String(st.phone || ''),
-      customerAddress: String(st.address || ''),
-      shipping: String(st.shipping || ''),
-      items: items.map((it: any) => ({
-        code: it.code,
-        name: it.name,
-        qty: it.qty,
-        price: it.priceUnit,
-        total: it.total,
-      })),
-    });
-  } catch (e: any) { console.log('[CREATE_SALE_ERR]', e && e.message); }
+  // [ARCHITECTURE FIX] — createSale removed from issueInv
+  // Invoice stored ONLY in assistant orders tab (status: issued)
+  // Admin approves/transfers via AssistantHome → transferAssistantInvoice → createSale
+  // Financial summary (getCustomerPreviousBalanceLocal) reads from main database (approved invoices only)
 
   try { await saveLastInvInfo(id, { invoice_number: inv, customer_code: cc, customer_name: st.name || '', phone: st.phone || '' }); } catch {}
 
@@ -660,7 +676,20 @@ async function savePayment(t: string, id: string, payment: any) {
     if (adm && adm !== id) {
       const __last = await getLastInvInfo(id);
       const __replyId = (__last && (__last as any).admin_message_id) ? (__last as any).admin_message_id : undefined;
-      await botSend(t, adm, '💰 واریز جدید:\n\n' + msg, undefined, __replyId);
+      const __payMsgId = await botSend(t, adm, '💰 واریز جدید:\n\n' + msg + '\n\n📌 لطفاً برای تأیید، روی همین پیام یا فاکتور ریپلای کنید.', undefined, __replyId);
+      console.log('[PAYMENT_SENT_TO_ADMIN]', { payMsgId: __payMsgId, replyId: __replyId, customerChatId: id });
+      try {
+        if (__payMsgId && String(__payMsgId).trim()) {
+          const __mapRaw = await AsyncStorage.getItem('@mizan_admin_msg_map');
+          let __map: any = __mapRaw ? JSON.parse(__mapRaw) : {};
+          if (!__map || typeof __map !== 'object') __map = {};
+          __map[String(__payMsgId)] = id;
+          await AsyncStorage.setItem('@mizan_admin_msg_map', JSON.stringify(__map));
+          console.log('[PAYMENT_MAP_SAVED]', String(__payMsgId), '→', id);
+        } else {
+          console.log('[PAYMENT_MAP_SKIP] botSend returned empty message_id');
+        }
+      } catch (e: any) { console.log('[PAYMENT_MAP_ERR]', e && e.message); }
     }
   } catch {}
 }
@@ -891,7 +920,13 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
               const __mapRaw = await AsyncStorage.getItem('@mizan_admin_msg_map');
               if (__mapRaw) {
                 const __map = JSON.parse(__mapRaw);
-                if (__map && __map[__admId]) __foundChatId = String(__map[__admId]);
+                if (__map && typeof __map === 'object') {
+                  const __admStr = String(__admId);
+                  const __candidates = [__admStr, __admStr.trim(), __admStr.replace(/\.0$/, ''), 'msg_' + __admStr, __admStr.replace(/^msg_/, '')];
+                  for (const __k of __candidates) {
+                    if (__map[__k]) { __foundChatId = String(__map[__k]); break; }
+                  }
+                }
               }
             } catch {}
             if (__foundChatId) {
@@ -927,7 +962,7 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
               } catch {}
             } else {
               console.log('[ADMIN_REPLY] مشتری برای admin_message_id پیدا نشد:', __admId);
-              await botSend(t, __adm, '⚠️ مشتری برای این فاکتور پیدا نشد. لطفاً روی فاکتور صحیح ریپلای کنید.');
+              await botSend(t, __adm, '⚠️ لطفاً روی فاکتور یا پیام واریزی ریپلای کنید.');
             }
           }
         }

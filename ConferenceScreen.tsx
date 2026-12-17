@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet, Platform, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet, Platform, Alert, ActivityIndicator, Dimensions } from 'react-native';
 import { unstable_createElement } from 'react-native-web';
 
 // ایمپورت از فایل‌های کمکی
@@ -23,6 +23,7 @@ import {
   downloadBase64File
 } from './lib.conference.utils';
 import { Room as LiveKitRoom, RoomEvent, Track } from 'livekit-client';
+import MobileConferenceView from './MobileConferenceView';
 
 // ══════════════════════════════════════════════════════════
 //  کامپوننت ویدیو برای وب
@@ -40,6 +41,11 @@ interface ConferenceScreenProps {
 }
 
 export default function ConferenceScreen({ onExitFullScreen }: ConferenceScreenProps) {
+  // در موبایل از WebView استفاده کن (جلوگیری از کرش)
+  if (Platform.OS !== 'web') {
+    return <MobileConferenceView />;
+  }
+
   const [selectedRoomType, setSelectedRoomType] = useState<RoomType>('classroom');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -1310,6 +1316,8 @@ function InterviewView() {
 // ══════════════════════════════════════════════════════════
 //  استایل‌ها
 // ══════════════════════════════════════════════════════════
+const isMobile = Dimensions.get('window').width < 768;
+
 const s = StyleSheet.create({
   fullScreenContainer: { flex: 1, backgroundColor: '#0a0f1e' },
   loadingContainer: { flex: 1, backgroundColor: '#0a0f1e', justifyContent: 'center', alignItems: 'center' },
@@ -1382,7 +1390,7 @@ const s = StyleSheet.create({
 
   roomContent: { flex: 1, padding: 14 },
   
-  mediaContainer: { flexDirection: 'row', gap: 12, marginBottom: 14, flexWrap: 'wrap' },
+  mediaContainer: { flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? 8 : 12, marginBottom: 14, flexWrap: 'wrap' },
   localVideoBox: { flex: 1, minWidth: 150, width: '100%',  backgroundColor: '#000', borderRadius: 12, overflow: 'hidden', position: 'relative', height: 250 },
   videoLabel: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, color: '#fff', fontSize: 12, fontWeight: 'bold', zIndex: 10 },
   video: { width: '100%', height: '100%', backgroundColor: '#000', transform: 'scaleX(-1)' },

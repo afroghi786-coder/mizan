@@ -412,6 +412,9 @@ async function sendInvoiceImageA5(token: string, chatId: string, st: any, cc: st
     if (!uri) return;
     const __caption = captionOverride || ('🧾 فاکتور ' + inv);
     const res = await rub.rubikaSendPhoto(token, chatId, uri, __caption);
+    if (captionOverride && res && res.ok) {
+      try { await __mirrorAdminMsgToMessengers(cc, captionOverride, String(res.message_id || ''), { isAdminCopy: true, invoiceNumber: inv }); } catch {}
+    }
     console.log('[A5_SEND_RESULT]', res.ok, res.error || '');
     return res; // A5
   } catch (e: any) {
@@ -480,6 +483,13 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
   // Financial summary (getCustomerPreviousBalanceLocal) reads from main database (approved invoices only)
 
   try { await saveLastInvInfo(id, { invoice_number: inv, customer_code: cc, customer_name: st.name || '', phone: st.phone || '' }); } catch {}
+  try {
+    const __cmRaw = await AsyncStorage.getItem('@mizan_customer_chat_map');
+    let __cm: any = __cmRaw ? JSON.parse(__cmRaw) : {};
+    if (!__cm || typeof __cm !== 'object') __cm = {};
+    __cm[String(cc)] = id;
+    await AsyncStorage.setItem('@mizan_customer_chat_map', JSON.stringify(__cm));
+  } catch {}
 
   const __sep = '━━━━━━━━━━━━━━━━━━━━';
   const __now = new Date();
@@ -642,6 +652,19 @@ function __extractPaymentFreeText(text: string) {
   }
 }
 
+async function __mirrorAdminMsgToMessengers(customerCode: string, text: string, msgId: string, extra?: any) {
+  try {
+    const cc = String(customerCode || '').trim();
+    if (!cc) return;
+    const key = '@mizan_chat_rubika_' + cc;
+    const raw = await AsyncStorage.getItem(key);
+    let list: any[] = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) list = [];
+    list.push({ from: 'admin', text, msgId: msgId || '', ts: Date.now(), ...(extra || {}) });
+    await AsyncStorage.setItem(key, JSON.stringify(list));
+  } catch (e: any) { console.log('[MIRROR_ERR]', e && e.message); }
+}
+
 async function savePayment(t: string, id: string, payment: any) {
   if (!payment.amount || payment.amount.length < 3) {
     await botSend(t, id, '⚠️ مبلغ نامعتبر است.\nفرم را دوباره پر کنید.', { rows: [row(B_PAYMENT), row(B_CANCEL), row(B_HOME)] });
@@ -728,6 +751,13 @@ async function savePayment(t: string, id: string, payment: any) {
           __map[String(__payMsgId)] = id;
           await AsyncStorage.setItem('@mizan_admin_msg_map', JSON.stringify(__map));
           console.log('[PAYMENT_MAP_SAVED]', String(__payMsgId), '→', id);
+          try {
+            const __lastForMirror = await getLastInvInfo(id);
+            const __ccForMirror = String(__lastForMirror?.customer_code || '').trim();
+            if (__ccForMirror) {
+              await __mirrorAdminMsgToMessengers(__ccForMirror, '💰 واریز جدید:\n\n' + msg + '\n\n📌 لطفاً برای تأیید، روی همین پیام یا فاکتور ریپلای کنید.', String(__payMsgId), { isPaymentNotif: true });
+            }
+          } catch {}
         } else {
           console.log('[PAYMENT_MAP_SKIP] botSend returned empty message_id');
         }
@@ -1098,7 +1128,20 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
                 '👤 صاحب حساب: ' + __holder + '\n' +
                 '📅 تاریخ واریز: ' + __payDate;
               await botSend(t, __foundChatId, __custMsg);
-            } else {
+            
+              try {
+                const __liM = await getLastInvInfo(__foundChatId);
+                const __ccM = String((__liM && __liM.customer_code) || '').trim();
+                if (__ccM) {
+                  const __amt = Number(__pay.amount).toLocaleString();
+                  const __bk = __pay.bank || '-';
+                  const __hd = __pay.accountHolder || '-';
+                  const __inv = __pay.invoiceNumber || '-';
+                  await __mirrorAdminMsgToMessengers(__ccM, __admReply, '', { isConfirmResponse: true });
+                  await __mirrorAdminMsgToMessengers(__ccM, __custMsg, '', { isCustomerConfirm: true, from: 'customer' });
+                }
+              } catch {}
+              return;} else {
               console.log('[ADMIN_REPLY] مشتری برای admin_message_id پیدا نشد:', replyTo);
             }
           }
@@ -1407,4 +1450,37 @@ export function consumeBotRateLimitFlag(): boolean {
 }
 export function setBotRateLimitFlag(v: boolean): void {
   _mzRateLimitFlag = v;
+}
+
+
+export async function processAdminReplyFromMessengers(customerCode: string, text: string): Promise<{ processed: boolean }> {
+  try {
+    let __pay: any = parsePaymentForm(text);
+    if (!__pay.amount || String(__pay.amount).length < 3) {
+      const __ft = __extractPaymentFreeText(text);
+      if (__ft && __ft.amount) {
+        __pay = { ...__pay, amount: String(__ft.amount), bank: __ft.bank || __pay.bank || '', accountHolder: __ft.accountHolder || __pay.accountHolder || '' };
+      }
+    }
+    if (!__pay.amount || String(__pay.amount).length < 3) return { processed: false };
+    const cfg = await getBotConfig();
+    const adm = String((cfg && cfg.rubika_admin_chat_id) || '').trim();
+    if (!adm) return { processed: false };
+    const cmRaw = await AsyncStorage.getItem('@mizan_customer_chat_map');
+    const cm = cmRaw ? JSON.parse(cmRaw) : {};
+    const chatId = String(cm[customerCode] || '');
+    if (!chatId) { console.log('[PROCESS_ADMIN_MSG] no chatId for', customerCode); return { processed: false }; }
+    const mapRaw = await AsyncStorage.getItem('@mizan_admin_msg_map');
+    const map = mapRaw ? JSON.parse(mapRaw) : {};
+    let adminMsgId = '';
+    for (const [k, v] of Object.entries(map || {})) {
+      if (String(v) === chatId) { adminMsgId = String(k); break; }
+    }
+    if (!adminMsgId) { console.log('[PROCESS_ADMIN_MSG] no adminMsgId for chatId', chatId); return { processed: false }; }
+    const tk = String((cfg as any)?.rubika_token || '').trim();
+    if (!tk) return { processed: false };
+    const msgId = 'msg_' + Date.now();
+    await handle(tk, adm, text, msgId, adminMsgId);
+    return { processed: true };
+  } catch (e: any) { console.log('[PROCESS_ADMIN_MSG_ERR]', e && e.message); return { processed: false }; }
 }

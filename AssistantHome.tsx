@@ -1296,12 +1296,31 @@ function RubikaChatView({ showToast, onClose }: any) {
   const sendMessage = async () => {
     if (!text.trim() || !selectedChat) return;
     try {
+      let __isConf = false;
+      try {
+        const __mod = await import('./lib.assistant.bot.simple');
+        if (__mod && typeof __mod.processAdminReplyFromMessengers === 'function') {
+          const __res = await __mod.processAdminReplyFromMessengers(selectedChat.chatId, text);
+          __isConf = !!(__res && __res.processed);
+        }
+      } catch (e: any) { console.log('[UI_CONF_ERR]', e && e.message); }
+      if (__isConf) {
+        const __nm = { from: 'admin', text, msgId: '', ts: Date.now(), isConfirmation: true };
+        const __nl = [...messages, __nm];
+        setMessages(__nl);
+        await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(__nl));
+        setText('');
+        return;
+      }
+      const __cmRaw = await AsyncStorage.getItem('@mizan_customer_chat_map');
+      const __cm = __cmRaw ? JSON.parse(__cmRaw) : {};
+      const __realChatId = String(__cm[selectedChat.chatId] || selectedChat.chatId);
       const { getBotConfig } = await import('./lib.assistant');
       const cfg = await getBotConfig();
       const token = String(cfg?.rubika_token || '').trim();
       if (!token) { showToast?.('توکن ربات تنظیم نشده', true); return; }
       const { rubikaSendMessage } = await import('./lib.assistant.rubika');
-      const r = await rubikaSendMessage(token, selectedChat.chatId, text);
+      const r = await rubikaSendMessage(token, __realChatId, text);
       if (r.ok) {
         const newMsg = { from: 'admin', text, msgId: r.message_id || '', ts: Date.now() };
         const newList = [...messages, newMsg];

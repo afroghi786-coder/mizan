@@ -1439,7 +1439,10 @@ function RubikaChatView({ showToast, onClose }: any) {
             <ScrollView style={{ flex: 1, padding: 10 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
               {messages.map((m: any, i: number) => (
                 <View key={i} style={{ alignSelf: m.from === 'admin' ? 'flex-end' : 'flex-start', backgroundColor: m.from === 'admin' ? '#dcf8c6' : '#ffffff', padding: 8, borderRadius: 8, marginBottom: 6, maxWidth: '75%' }}>
-                  <Text style={{ color: '#111', fontSize: 11 }}>{m.text}</Text>
+                  {m.imageUri ? (
+                    <Image source={{ uri: m.imageUri }} style={{ width: 200, height: 200, borderRadius: 8, marginBottom: m.text ? 4 : 0 }} resizeMode="contain" />
+                  ) : null}
+                  {m.text ? <Text style={{ color: '#111', fontSize: 11 }}>{m.text}</Text> : null}
                 </View>
               ))}
             </ScrollView>

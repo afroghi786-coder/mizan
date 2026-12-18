@@ -413,7 +413,7 @@ async function sendInvoiceImageA5(token: string, chatId: string, st: any, cc: st
     const __caption = captionOverride || ('🧾 فاکتور ' + inv);
     const res = await rub.rubikaSendPhoto(token, chatId, uri, __caption);
     if (captionOverride && res && res.ok) {
-      try { await __mirrorAdminMsgToMessengers(cc, captionOverride, String(res.message_id || ''), { isAdminCopy: true, invoiceNumber: inv }); } catch {}
+      try { await __mirrorAdminMsgToMessengers(cc, captionOverride, String(res.message_id || ''), { isAdminCopy: true, invoiceNumber: inv, imageUri: uri }); } catch {}
     }
     console.log('[A5_SEND_RESULT]', res.ok, res.error || '');
     return res; // A5
@@ -556,7 +556,7 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
   try {
     const cfgA5 = await getBotConfig();
     const admA5 = String((cfgA5 && cfgA5.rubika_admin_chat_id) || '').trim();
-    if (admA5 && admA5 !== id) { const __admCaption = '📬 فاکتور جدید از مشتری: ' + (st.name || '-') + '\n🆔 کد مشتری: ' + cc + '\n💳 بدهی فعلی: ' + fmt(tot + (__prev?.balance || 0)) + ' افغانی';
+    if (admA5 && admA5 !== id) { const __admCaption = '📬 فاکتور جدید از مشتری: ' + (st.name || '-') + '\n🆔 کد مشتری: ' + cc + '\n🧾 شماره فاکتور: ' + inv + '\n💳 بدهی فعلی: ' + fmt(tot + (__prev?.balance || 0)) + ' افغانی';
     const __a5Res = await sendInvoiceImageA5(t, admA5, st, cc, inv, items, tot, __prev || {}, __admCaption);
     console.log('[A5_ADMIN_RESULT]', JSON.stringify(__a5Res || {}).substring(0, 500)); if (__a5Res && __a5Res.message_id) { try { const __cur = (await getLastInvInfo(id)) || {}; await saveLastInvInfo(id, { ...__cur, invoice_number: inv, customer_code: cc, customer_name: st.name || '', phone: st.phone || '', admin_message_id: __a5Res.message_id }); } catch {} try { const __mapRaw = await AsyncStorage.getItem('@mizan_admin_msg_map'); let __map: any = __mapRaw ? JSON.parse(__mapRaw) : {}; if (!__map || typeof __map !== 'object') __map = {}; __map[String(__a5Res.message_id)] = id; await AsyncStorage.setItem('@mizan_admin_msg_map', JSON.stringify(__map)); } catch {} } }
   } catch {}
@@ -660,7 +660,7 @@ async function __mirrorAdminMsgToMessengers(customerCode: string, text: string, 
     const raw = await AsyncStorage.getItem(key);
     let list: any[] = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) list = [];
-    list.push({ from: 'admin', text, msgId: msgId || '', ts: Date.now(), ...(extra || {}) });
+    list.push({ from: (extra && (extra as any).from) || 'admin', text, msgId: msgId || '', ts: Date.now(), ...(extra || {}) });
     await AsyncStorage.setItem(key, JSON.stringify(list));
   } catch (e: any) { console.log('[MIRROR_ERR]', e && e.message); }
 }
@@ -971,6 +971,25 @@ async function _mzOrderHook(t: string, id: string, raw: string, low: string, st:
 /* ---------------- پردازش یک پیام ---------------- */
 async function handle(t: string, id: string, text: string, msgId: string, replyTo?: string): Promise<void> {
   if (_mzSeenOnce(msgId, id, text)) { console.log('[BOT_SKIP] duplicate', msgId); return; }
+    try {
+      const __cfgM = await getBotConfig();
+      const __admM = String((__cfgM && (__cfgM as any).rubika_admin_chat_id) || '').trim();
+      if (id !== __admM && String(text || '').trim()) {
+        let __ccM2 = '';
+        try { const __liM2 = await getLastInvInfo(id); __ccM2 = String((__liM2 && __liM2.customer_code) || '').trim(); } catch {}
+        if (!__ccM2) {
+          try {
+            const __cmRawM = await AsyncStorage.getItem('@mizan_customer_chat_map');
+            const __cmM = __cmRawM ? JSON.parse(__cmRawM) : {};
+            for (const [k, v] of Object.entries(__cmM || {})) { if (String(v) === String(id)) { __ccM2 = String(k); break; } }
+          } catch {}
+        }
+        if (__ccM2) {
+          await __mirrorAdminMsgToMessengers(__ccM2, text, '', { from: 'customer' });
+          console.log('[MIRROR_INCOMING]', __ccM2, String(text).substring(0, 30));
+        }
+      }
+    } catch {}
     
     // ADMIN_REPLY_CONFIRM — تأیید ادمین با ریپلای
     try {
@@ -1290,7 +1309,9 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
       await botSend(t, id, '🤔 کد «' + raw + '» یافت نشد.', { rows: [row(B_LIST), row(B_HOME)] }); return;
     }
 
-    await botSend(t, id, '👋 متوجه نشدم.\n\nاز منوی زیر انتخاب کنید یا کد محصول را بفرستید.', { rows: [row(B_LIST), row(B_FORM), row(B_CART), row(B_PAYMENT), row(B_HOME)] });
+    const __cfgF = await getBotConfig();
+    const __admF = String((__cfgF && (__cfgF as any).rubika_admin_chat_id) || '').trim();
+    if (id === __admF) { await botSend(t, id, '👋 متوجه نشدم.\n\nاز منوی زیر انتخاب کنید یا کد محصول را بفرستید.', { rows: [row(B_LIST), row(B_FORM), row(B_CART), row(B_PAYMENT), row(B_HOME)] }); }
   });
 }
 

@@ -173,6 +173,55 @@ export async function rubikaSendPhoto(token: string, chatId: string, imageUri: s
   }
 }
 
+// [VOICE] ارسال ویس (mp3) — مشابه rubikaSendPhoto اما با type: 'Voice'
+export async function rubikaSendVoice(token: string, chatId: string, voiceUri: string, caption?: string): Promise<{ ok: boolean; message_id?: string; error?: string; raw?: string }> {
+  const t = String(token || '').trim();
+  if (!t) return { ok: false, error: 'توکن وارد نشده است' };
+  if (!chatId) return { ok: false, error: 'شناسه گیرنده وارد نشده است' };
+  if (!voiceUri) return { ok: false, error: 'فایل ویس انتخاب نشده است' };
+  try {
+    const reqRes = await fetch(RUBIKA_BASE + '/' + t + '/requestSendFile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'Voice' }),
+    });
+    const reqTxt = await reqRes.text();
+    let reqData: any = null;
+    try { reqData = JSON.parse(reqTxt); } catch {}
+    const uploadUrl = reqData?.data?.upload_url || reqData?.upload_url || reqData?.url || '';
+    if (!uploadUrl) return { ok: false, error: 'لینک آپلود ویس دریافت نشد', raw: reqTxt.slice(0, 800) };
+    const form = new FormData();
+    let blob: any = null;
+    try {
+      const resp = await fetch(voiceUri);
+      blob = await resp.blob();
+    } catch (e: any) { console.log('[SENDVOICE_BLOB_ERR]', e && e.message); }
+    if (!blob) return { ok: false, error: 'خواندن فایل ویس ناموفق' };
+    form.append('file', blob, 'voice.mp3');
+    const upRes = await fetch(uploadUrl, { method: 'POST', body: form });
+    const upTxt = await upRes.text();
+    let upData: any = null;
+    try { upData = JSON.parse(upTxt); } catch {}
+    const fileId = upData?.data?.file_id || upData?.file_id || upData?.id || '';
+    if (!fileId) return { ok: false, error: 'file_id ویس دریافت نشد', raw: upTxt.slice(0, 800) };
+    const sendRes = await fetch(RUBIKA_BASE + '/' + t + '/sendFile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, file_id: fileId, text: caption || '' }),
+    });
+    const sendTxt = await sendRes.text();
+    let sendData: any = null;
+    try { sendData = JSON.parse(sendTxt); } catch {}
+    const isOk = sendData?.ok === true || sendData?.status === 'OK' || sendData?.status === 'ok';
+    if (!isOk) return { ok: false, error: String(sendData?.description || sendData?.status || 'ارسال ویس ناموفق'), raw: sendTxt.slice(0, 800) };
+    const msgId = String(sendData?.result?.message_id || sendData?.data?.message_id || sendData?.message_id || '');
+    console.log('[SENDVOICE_MSGID]', { msgId, sendDataKeys: sendData ? Object.keys(sendData) : [] });
+    return { ok: true, message_id: msgId };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'خطا در ارسال ویس' };
+  }
+}
+
 export async function rubikaSendMessage(token: string, chatId: string, text: string, inlineKeypad?: any): Promise<{ ok: boolean; message_id?: string; error?: string; raw?: string; request?: any }> {
   const t = String(token || '').trim();
   if (!t) return { ok: false, error: 'توکن وارد نشده است' };

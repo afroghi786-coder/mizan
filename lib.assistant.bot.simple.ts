@@ -34,6 +34,8 @@ async function getLastInvInfo(id: string): Promise<any> {
   } catch { return null; }
 }
 const K_PAYMENTS = '@mizan_bot_payments';
+const K_CHAT_RUBIKA = (chatId: string) => '@mizan_chat_rubika_' + chatId;
+const K_UNREAD_RUBIKA = (chatId: string) => '@mizan_unread_rubika_' + chatId;
 
 function fmt(n: number): string { return Number(n || 0).toLocaleString('en-US'); }
 function normText(s: string): string { return String(s || '').trim(); }
@@ -454,7 +456,7 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
   }
 
   let inv = '';
-  try { inv = 'BOT-' + (await generateInvoiceNumber()); } catch { inv = 'BOT-' + Date.now(); }
+  try { inv = await generateInvoiceNumber(); } catch { inv = 'BOT' + String(new Date().getFullYear()).slice(-2) + String(new Date().getMonth() + 1).padStart(2, '0') + String(new Date().getDate()).padStart(2, '0') + '_1001'; }
 
   try {
     await issueAssistantInvoice({
@@ -511,6 +513,35 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
 
   // [REMOVED] بلاک ۲ A5 تکراری
 
+  // [SUMMARY] محاسبه خلاصه مالی دقیق از sales_grouped + K_ASSISTANT_INVOICES (بدون تکرار)
+  try {
+    const { getSalesGrouped } = await import('./lib.offline');
+    const __grouped = (await getSalesGrouped()) || [];
+    let __ainvList: any[] = [];
+    try {
+      const __ainvRaw = await AsyncStorage.getItem('@mizan_assistant_invoices');
+      __ainvList = __ainvRaw ? JSON.parse(__ainvRaw) : [];
+    } catch {}
+    const __seenInv = new Set<string>();
+    let __totalSales = 0, __totalPaid = 0;
+    for (const __g of __grouped) {
+      if (String(__g.customerCode || '') !== String(cc)) continue;
+      const __invKey = String(__g.invoice || '') + '|' + String(__g.customerCode || '') + '|' + String(__g.total || 0);
+      if (__seenInv.has(__invKey)) continue;
+      __seenInv.add(__invKey);
+      __totalSales += Number(__g.total || 0);
+      __totalPaid += Number(__g.payment || 0);
+    }
+    for (const __a of __ainvList) {
+      if (String(__a.customer_code || '') !== String(cc)) continue;
+      if (Number(__a.paid || 0) <= 0) continue;
+      const __invKey = String(__a.invoice_number || '') + '|' + String(__a.customer_code || '') + '|' + String(__a.total || 0);
+      if (__seenInv.has(__invKey)) continue;
+      __seenInv.add(__invKey);
+      __totalPaid += Number(__a.paid || 0);
+    }
+    __prev = { sales: Number(__totalSales) || 0, payments: Number(__totalPaid) || 0, balance: (Number(__totalSales) || 0) - (Number(__totalPaid) || 0) };
+  } catch (e: any) { console.log('[SUMMARY_ERR]', e && e.message); }
   try { await sendInvoiceImageA5(t, id, st, cc, inv, items, tot, __prev || {}); } catch (e: any) { console.log('[A5_CALL_ERR]', e && e.message); }
   try {
     const cfgA5 = await getBotConfig();
@@ -686,7 +717,8 @@ async function savePayment(t: string, id: string, payment: any) {
       const __last = await getLastInvInfo(id);
       const __replyId = (__last && (__last as any).admin_message_id) ? (__last as any).admin_message_id : undefined;
       console.log('[PAYMENT_REPLY_DEBUG]', { replyId: __replyId, hasLast: !!__last, adminMsgId: __last?.admin_message_id, customerChatId: id });
-      const __payMsgId = await botSend(t, adm, '💰 واریز جدید:\n\n' + msg + '\n\n📌 لطفاً برای تأیید، روی همین پیام یا فاکتور ریپلای کنید.', undefined, __replyId);
+      const __admMsg = msg.replace('📱 واریزی شما به حسابدار ارسال شد. بعد از تأیید به شما اطلاع داده خواهد شد.', '').trim();
+      const __payMsgId = await botSend(t, adm, '💰 واریز جدید:\n\n' + __admMsg + '\n\n📌 لطفاً برای تأیید، روی همین پیام یا فاکتور ریپلای کنید.', undefined, __replyId);
       console.log('[PAYMENT_SENT_TO_ADMIN]', { payMsgId: __payMsgId, replyId: __replyId, customerChatId: id });
       try {
         if (__payMsgId && String(__payMsgId).trim()) {
@@ -894,7 +926,7 @@ async function _mzOrderHook(t: string, id: string, raw: string, low: string, st:
       });
       await clearState(id);
       await setCart(id, []);
-      await issueInv(t, id, finalSt, cart);
+      try { await issueInv(t, id, finalSt, cart); } catch (e: any) { console.log('[INV_ERR_WRAP]', e && e.message); await botSend(t, id, '⚠️ خطا در صدور فاکتور. لطفاً دوباره تلاش کنید.').catch(() => {}); }
       return true;
     }
     const nextDraft = _mzParse(raw, prods, cfg);
@@ -912,6 +944,27 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
     
     // ADMIN_REPLY_CONFIRM — تأیید ادمین با ریپلای
     try {
+      if (!replyTo && id) {
+        // [ADMIN_REPLY_FALLBACK] اگر ادمین بدون ریپلای «تایید» فرستاد — admin_message_id آخرین فاکتور
+        try {
+          const __allKeys = await AsyncStorage.getAllKeys();
+          const __lastInvKeys = (__allKeys || []).filter((k: string) => k.startsWith('@mizan_bot_lastinv_'));
+          let __latestAdminMsgId = '';
+          let __latestTs = 0;
+          for (const __k of __lastInvKeys) {
+            try {
+              const __raw = await AsyncStorage.getItem(__k);
+              if (!__raw) continue;
+              const __obj = JSON.parse(__raw);
+              if (__obj && __obj.admin_message_id) {
+                const __ts = Number(__obj.updated_at ? new Date(__obj.updated_at).getTime() : 0) || 0;
+                if (__ts >= __latestTs) { __latestTs = __ts; __latestAdminMsgId = String(__obj.admin_message_id); }
+              }
+            } catch {}
+          }
+          if (__latestAdminMsgId) { replyTo = __latestAdminMsgId; console.log('[ADMIN_REPLY_FALLBACK] replyTo از admin_message_id آخرین فاکتور:', replyTo); }
+        } catch (e: any) { console.log('[ADMIN_REPLY_FALLBACK_ERR]', e && e.message); }
+      }
       if (replyTo) {
         const __cfg = await getBotConfig();
         const __adm = String((__cfg && __cfg.rubika_admin_chat_id) || '').trim();
@@ -960,45 +1013,66 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
                 const __ainvRaw = await AsyncStorage.getItem('@mizan_assistant_invoices');
                 const __ainv = __ainvRaw ? JSON.parse(__ainvRaw) : [];
                 if (Array.isArray(__ainv)) {
-                  __ainv.push({
-                    id: 'pay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                    status: 'approved',
-                    platform: 'rubika',
-                    invoice_number: __invNum,
-                    payment_number: 'PAY-' + Date.now(),
-                    customer_code: __custCode,
-                    customer_name: '',
-                    phone: '',
-                    address: '',
-                    shipping: '',
-                    items: [],
-                    total: 0,
-                    paid: Number(__amount) || 0,
-                    note: 'واریزی تأییدشده توسط ادمین — بانک: ' + __bank + ' — صاحب حساب: ' + __holder + ' — شماره حساب: ' + __accNum,
-                    bank_name: __bank,
-                    account_holder: __holder,
-                    account_number: __accNum,
-                    payment_date: __payDate,
-                    created_at: new Date().toISOString(),
-                    updated_at: new Date().toISOString(),
-                  });
+                  // [PAYMENT_ROW] ثبت اطلاعات پرداخت در مودال ویرایش همان فاکتور
+                  // پیدا کردن فاکتور اصلی مشتری
+                  const __origInv = __ainv.find((a: any) => String(a.invoice_number || '') === String(__invNum) && String(a.customer_code || '') === String(__custCode));
+                  if (__origInv) {
+                    // افزودن ردیف جدید به items فاکتور اصلی
+                    __origInv.items = Array.isArray(__origInv.items) ? __origInv.items : [];
+                    __origInv.items.push({
+                      code: '',
+                      name: '',
+                      qty: 0,
+                      priceUnit: 0,
+                      discount: 0,
+                      payment: Number(__amount) || 0,
+                      description: 'واریزی تأییدشده — ' + __bank,
+                      depositDate: __payDate,
+                      bankName: __bank,
+                      accountHolder: __holder,
+                      accountNumber: __accNum,
+                      shipping: '',
+                      _paymentOnly: true,
+                    });
+                    __origInv.paid = Number(__origInv.paid || 0) + (Number(__amount) || 0);
+                    __origInv.updated_at = new Date().toISOString();
+                    console.log('[PAYMENT_ROW] ردیف پرداخت به فاکتور اصلی اضافه شد:', __invNum);
+                  }
+                  // ثبت در K_ASSISTANT_INVOICES (برای محاسبه خلاصه مالی)
+                  // [REMOVED] __ainv.push — ردیف اضافی در تب تأییدشده‌ها (فقط PAYMENT_ROW کافی است)
                   await AsyncStorage.setItem('@mizan_assistant_invoices', JSON.stringify(__ainv));
                 }
               } catch (e: any) { console.log('[ADMIN_REPLY_AINV_ERR]', e && e.message); }
 
-              // محاسبه خلاصه مالی از getSalesGrouped (تب جستجو و ویرایش)
+              // محاسبه خلاصه مالی از sales_grouped + K_ASSISTANT_INVOICES (دیتابیس واحد — بدون تکرار)
               let __summaryText = '';
               try {
                 const { getSalesGrouped } = await import('./lib.offline');
                 const __grouped = (await getSalesGrouped()) || [];
+                let __ainvList: any[] = [];
+                try {
+                  const __ainvRaw = await AsyncStorage.getItem('@mizan_assistant_invoices');
+                  __ainvList = __ainvRaw ? JSON.parse(__ainvRaw) : [];
+                } catch {}
+                const __seenInv = new Set<string>();
                 let __totalSales = 0, __totalPaid = 0;
                 for (const __g of __grouped) {
-                  if (String(__g.customerCode || '') === String(__custCode)) {
-                    __totalSales += Number(__g.total || 0);
-                    __totalPaid += Number(__g.payment || 0);
-                  }
+                  if (String(__g.customerCode || '') !== String(__custCode)) continue;
+                  const __invKey = String(__g.invoice || '') + '|' + String(__g.customerCode || '') + '|' + String(__g.total || 0);
+                  if (__seenInv.has(__invKey)) continue;
+                  __seenInv.add(__invKey);
+                  __totalSales += Number(__g.total || 0);
+                  __totalPaid += Number(__g.payment || 0);
                 }
-                __totalPaid += Number(__amount) || 0; // واریزی جدید تأییدشده
+                for (const __a of __ainvList) {
+                  if (String(__a.customer_code || '') !== String(__custCode)) continue;
+                  const __invKey = String(__a.invoice_number || '') + '|' + String(__a.customer_code || '') + '|' + String(__a.total || 0);
+                  if (__seenInv.has(__invKey)) continue;
+                  __seenInv.add(__invKey);
+                  __totalSales += Number(__a.total || 0);
+                  if (Number(__a.paid || 0) > 0) __totalPaid += Number(__a.paid || 0);
+                }
+                __totalPaid += Number(__amount) || 0;
                 const __balance = __totalSales - __totalPaid;
                 __summaryText = '\n\n📊 خلاصه مالی:\n' +
                   '💰 مجموع فروش: ' + fmt(__totalSales) + ' افغانی\n' +
@@ -1293,6 +1367,21 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
 
           console.log('[BOT_IN]', chatId.substring(0, 10), msgId, JSON.stringify(txt.substring(0, 40)));
           await handle(token, chatId, txt, msgId, replyTo);
+          // [CHAT_SAVE] ذخیره پیام مشتری در K_CHAT_RUBIKA + افزایش unread
+          try {
+            const __chatKey = K_CHAT_RUBIKA(chatId);
+            const __chatRaw = await AsyncStorage.getItem(__chatKey);
+            const __chatList = __chatRaw ? JSON.parse(__chatRaw) : [];
+            if (Array.isArray(__chatList)) {
+              __chatList.push({ from: 'customer', text: txt, msgId, ts: Date.now() });
+              if (__chatList.length > 200) __chatList.splice(0, __chatList.length - 200);
+              await AsyncStorage.setItem(__chatKey, JSON.stringify(__chatList));
+            }
+            const __unreadKey = K_UNREAD_RUBIKA(chatId);
+            const __unreadRaw = await AsyncStorage.getItem(__unreadKey);
+            const __unreadN = Number(__unreadRaw || 0) || 0;
+            await AsyncStorage.setItem(__unreadKey, String(__unreadN + 1));
+          } catch (e: any) { console.log('[CHAT_SAVE_ERR]', e && e.message); }
           processed++;
         } catch (e: any) { console.log('[HANDLE_ERR]', e && e.message); }
       }

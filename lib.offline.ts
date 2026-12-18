@@ -1478,7 +1478,57 @@ export async function prepareOffline(): Promise<boolean> {
 export async function generateInvoiceNumber(): Promise<string> {
   try {
     const d = new Date();
-    const ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    // خواندن تقویم از getCalType در lib.ts
+    let calType = 'jalali';
+    try {
+      const libMod = await import('./lib');
+      if (libMod && typeof (libMod as any).getCalType === 'function') {
+        calType = (libMod as any).getCalType() || 'jalali';
+      }
+    } catch {}
+    // ساخت ds بر اساس تقویم — استفاده از lib.g2j / j2g (نه Intl)
+    let ds = '';
+    try {
+      const libMod = await import('./lib');
+      const __g2j = (libMod as any)?.g2j;
+      const __j2g = (libMod as any)?.j2g;
+      if (calType === 'gregorian') {
+        ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      } else if (calType === 'hijri') {
+        // قمری — استفاده از Intl (اگر پشتیبانی شود) — وگرنه fallback
+        try {
+          const fmt = new Intl.DateTimeFormat('en-u-ca-islamic', { year: 'numeric', month: '2-digit', day: '2-digit' });
+          const parts = fmt.formatToParts(d);
+          const hy = (parts.find((p: any) => p.type === 'year')?.value || '').replace(/[^0-9]/g, '');
+          const hm = (parts.find((p: any) => p.type === 'month')?.value || '').replace(/[^0-9]/g, '');
+          const hd = (parts.find((p: any) => p.type === 'day')?.value || '').replace(/[^0-9]/g, '');
+          ds = String(hy).slice(-2) + String(hm).padStart(2, '0') + String(hd).padStart(2, '0');
+        } catch {
+          ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+        }
+      } else {
+        // شمسی — استفاده از g2j از lib.ts
+        if (typeof __g2j === 'function') {
+          const j = __g2j(d.getFullYear(), d.getMonth() + 1, d.getDate());
+          ds = String(j.jy || j[0] || '').slice(-2) + String(j.jm || j[1] || '').padStart(2, '0') + String(j.jd || j[2] || '').padStart(2, '0');
+        } else {
+          // fallback — Intl
+          try {
+            const fmt = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' });
+            const parts = fmt.formatToParts(d);
+            const jy = (parts.find((p: any) => p.type === 'year')?.value || '').replace(/[^0-9]/g, '');
+            const jm = (parts.find((p: any) => p.type === 'month')?.value || '').replace(/[^0-9]/g, '');
+            const jd = (parts.find((p: any) => p.type === 'day')?.value || '').replace(/[^0-9]/g, '');
+            ds = String(jy).slice(-2) + String(jm).padStart(2, '0') + String(jd).padStart(2, '0');
+          } catch {
+            ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+          }
+        }
+      }
+    } catch {
+      ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    }
+    // جستجو در sales_grouped + sales + queue + K_ASSISTANT_INVOICES (دیتابیس واحد)
     const grouped = (await getLocal<any[]>('sales_grouped')) || [];
     const rows = (await getLocal<any[]>('sales')) || [];
     const q = await getQueue();
@@ -1486,18 +1536,27 @@ export async function generateInvoiceNumber(): Promise<string> {
     grouped.forEach((g: any) => { if (g.invoice) allInvs.add(String(g.invoice)); });
     rows.forEach((r: any) => { if (r.invoice_number) allInvs.add(String(r.invoice_number)); });
     q.forEach((item: any) => { if (item.op === 'createSale' && item.payload?.invoiceNumber) allInvs.add(String(item.payload.invoiceNumber)); });
-    let maxN = 1000;
+    // خواندن K_ASSISTANT_INVOICES (تب سفارش‌ها)
+    try {
+      const __ainvRaw = await AsyncStorage.getItem('@mizan_assistant_invoices');
+      const __ainv = __ainvRaw ? JSON.parse(__ainvRaw) : [];
+      if (Array.isArray(__ainv)) {
+        __ainv.forEach((a: any) => { if (a.invoice_number) allInvs.add(String(a.invoice_number)); });
+      }
+    } catch {}
+    let maxN = 0;
     for (const inv of allInvs) {
-      const m = String(inv).match(/^(\d{6})-(\d+)$/);
+      const m = String(inv).match(/^BOT(\d{6})_(\d+)$/);
       if (m && m[1] === ds) {
         const n = parseInt(m[2], 10);
         if (n > maxN) maxN = n;
       }
     }
-    return ds + '-' + String(maxN + 1).padStart(4, '0');
+    return 'BOT' + ds + '_' + String(maxN + 1).padStart(4, '0');
   } catch {
     const d = new Date();
-    return String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-1001';
+    const ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    return 'BOT' + ds + '_1001';
   }
 }
 

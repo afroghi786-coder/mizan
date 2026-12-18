@@ -12,6 +12,8 @@ import {
   getAssistantInvoices, updateAssistantInvoice, approveAssistantInvoice, deleteAssistantInvoice, transferAssistantInvoice, issueAssistantInvoice,
 } from './lib.assistant';
 import DateField from './lib.datefield';
+import { Ionicons } from '@expo/vector-icons';
+import { useFonts } from 'expo-font';
 import { toStorageDateFull } from './lib.offline';
 
 
@@ -117,6 +119,7 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
   const [loading, setLoading] = useState(true);
   const [botLogTick, setBotLogTick] = useState(0);
   const [section, setSection] = useState('dashboard');
+  const [messenger, setMessenger] = useState<'rubika' | 'telegram' | 'whatsapp'>('rubika');
 
   const [bot, setBot] = useState<any>({});
   const [watcher, setWatcher] = useState<any>({});
@@ -155,8 +158,8 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
       depositDate: r.depositDate || r.deposit_date || '',
       bankName: r.bankName || r.bank_name || '',
       accountHolder: r.accountHolder || r.account_holder || '',
-      accountHolderCode: r.accountHolderCode || r.account_holder_code || '',
-      shipping: r.shipping || '',
+      accountNumber: r.accountNumber || r.account_number || r.accountHolderCode || r.account_holder_code || '',
+      shipping: r.shipping || r.customer_shipping || '',
       base_unit: r.base_unit || 'عدد',
       pack_unit: r.pack_unit || 'بسته',
       pack_size: Number(r.pack_size) || 0,
@@ -297,7 +300,7 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
           depositDate: r.depositDate,
           bankName: r.bankName,
           accountHolder: r.accountHolder,
-          accountHolderCode: r.accountHolderCode,
+          accountNumber: r.accountNumber || r.accountHolderCode || '',
           shipping: r.shipping
         })),
         total: finalTotal,
@@ -607,6 +610,10 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
         <TouchableOpacity onPress={() => setSection('botlog')} style={tabBtn(section === 'botlog')}>
           <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 11 }}>🧪 لاگ</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity onPress={() => setSection('messengers')} style={tabBtn(section === 'messengers')}>
+          <Text style={{ color: section === 'messengers' ? '#fff' : '#94a3b8', fontWeight: 'bold', fontSize: 11 }}>📨 پیام‌رسان‌ها</Text>
+        </TouchableOpacity>
       </View>
 
       {section === 'botlog' && (
@@ -623,6 +630,34 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
             ))
           )}
         </View>
+      )}
+      {section === 'messengers' && (
+        <Modal visible={true} transparent={false} animationType="slide" onRequestClose={() => setSection('dashboard')}>
+          <View style={{ flex: 1, backgroundColor: '#e5ddd5' }}>
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', padding: 8, backgroundColor: '#f0f2f5', borderBottomWidth: 1, borderBottomColor: '#d1d7db' }}>
+              <TouchableOpacity onPress={() => setSection('dashboard')} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: '#64748b' }}>
+                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 12 }}>← بازگشت</Text>
+              </TouchableOpacity>
+              <Text style={{ flex: 1, textAlign: 'center', color: '#111', fontWeight: 'bold', fontSize: 13, paddingVertical: 8 }}>📨 پیام‌رسان‌ها</Text>
+            </View>
+            <View style={{ flexDirection: 'row-reverse', gap: 6, padding: 8, backgroundColor: '#f0f2f5' }}>
+              <TouchableOpacity onPress={() => setMessenger('rubika')} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: messenger === 'rubika' ? '#0ea5e9' : '#e2e8f0' }}>
+                <Text style={{ color: messenger === 'rubika' ? '#fff' : '#334155', fontWeight: 'bold', fontSize: 11 }}>روبیکا</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setMessenger('telegram')} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: messenger === 'telegram' ? '#0ea5e9' : '#e2e8f0' }}>
+                <Text style={{ color: messenger === 'telegram' ? '#fff' : '#334155', fontWeight: 'bold', fontSize: 11 }}>تلگرام</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setMessenger('whatsapp')} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: messenger === 'whatsapp' ? '#0ea5e9' : '#e2e8f0' }}>
+                <Text style={{ color: messenger === 'whatsapp' ? '#fff' : '#334155', fontWeight: 'bold', fontSize: 11 }}>واتساپ</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={{ flex: 1, minHeight: 0 }}>
+              {messenger === 'rubika' && <RubikaChatView showToast={showToast} />}
+              {messenger === 'telegram' && <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#64748b' }}>تلگرام — به‌زودی</Text></View>}
+              {messenger === 'whatsapp' && <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#64748b' }}>واتساپ — به‌زودی</Text></View>}
+            </View>
+          </View>
+        </Modal>
       )}
       {section === 'dashboard' && (
         <View>
@@ -967,7 +1002,7 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
                   <Text style={{ width: 140, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>تاریخ واریز</Text>
                   <Text style={{ width: 100, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>بانک</Text>
                   <Text style={{ width: 130, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>صاحب حساب</Text>
-                  <Text style={{ width: 110, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>کد صاحب</Text>
+                  <Text style={{ width: 110, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>شماره حساب</Text>
                   <Text style={{ width: 140, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>شرح</Text>
                   <Text style={{ width: 130, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>باربری</Text>
                   <Text style={{ width: 56, textAlign: 'center', fontSize: 11, fontWeight: 'bold', color: '#475569' }}>حذف</Text>
@@ -987,7 +1022,7 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
                     <View key={i} style={{ flexDirection: 'row-reverse', paddingVertical: 6, paddingHorizontal: 4, borderBottomWidth: 1, borderColor: '#e2e8f0', backgroundColor: r._deleted ? '#f1f5f9' : (i % 2 === 0 ? '#ffffff' : '#f8fafc'), opacity: r._deleted ? 0.5 : 1, alignItems: 'center', zIndex: 100 }}>
                       <Text style={{ width: 36, textAlign: 'center', fontSize: 12, color: '#d4af37', fontWeight: 'bold' }}>{i + 1}</Text>
                       <View style={{ width: 90, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={r.modelCode} onChangeText={(v) => updEditRow(i, 'modelCode', v)} editable={!r._deleted} /></View>
-                      <View style={{ width: 180, paddingHorizontal: 2, position: 'relative', zIndex: 1000 }}>
+                      <View style={{ width: 100, paddingHorizontal: 2, position: 'relative', zIndex: 1000 }}>
                     <InlineAutocomplete
                       value={r.modelName}
       onChange={(v: string) => updEditRow(i, 'modelName', v)}
@@ -1007,7 +1042,7 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
                       <Text style={{ width: 100, textAlign: 'center', fontSize: 11, color: '#059669', fontWeight: 'bold' }}>{lt ? fmt(lt) : '—'}</Text>
                       <View style={{ width: 100, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#fff' }} value={String(r.payment || '')} onChangeText={(v) => updEditRow(i, 'payment', parseNum(v))} keyboardType="numeric" editable={!r._deleted} /></View>
                       <Text style={{ width: 100, textAlign: 'center', fontSize: 11, color: lb > 0 ? '#dc2626' : '#059669', fontWeight: 'bold' }}>{lt ? fmt(lb) : '—'}</Text>
-                      <View style={{ width: 140, paddingHorizontal: 2, position: 'relative', zIndex: 5000 }}>
+                      <View style={{ width: 110, paddingHorizontal: 2, position: 'relative', zIndex: 1000, overflow: 'hidden' }}>
                         <DateField 
                           value={r.depositDate || ''} 
                           onChange={(v: string) => updEditRow(i, 'depositDate', v)} 
@@ -1022,7 +1057,7 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
                       placeholder="بانک"
                     />
                   </View>
-                      <View style={{ width: 130, paddingHorizontal: 2, position: 'relative', zIndex: 3000 }}>
+                      <View style={{ width: 100, paddingHorizontal: 2, position: 'relative', zIndex: 500, overflow: 'hidden' }}>
                     <InlineAutocomplete
                       value={r.accountHolder}
                       onChange={(v: string) => updEditRow(i, 'accountHolder', v)}
@@ -1033,7 +1068,7 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
                         ];
                         const account = allAccounts.find((p: any) => p.name === v);
                         if (account) {
-                          updEditRow(i, 'accountHolderCode', account.code || '');
+                          updEditRow(i, 'accountNumber', (account as any).account_number || (account as any).accountNumber || account.code || '');
                           if (account.bank) updEditRow(i, 'bankName', account.bank);
                         }
                       }}
@@ -1044,9 +1079,9 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
                       placeholder="صاحب حساب"
                     />
                   </View>
-                      <View style={{ width: 110, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#f8fafc', color: '#059669', fontWeight: 'bold' }} value={r.accountHolderCode || ''} editable={false} /></View>
+                      <View style={{ width: 110, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'center', backgroundColor: '#f8fafc', color: '#059669', fontWeight: 'bold' }} value={r.accountNumber || ''} editable={false} /></View>
                       <View style={{ width: 140, paddingHorizontal: 2 }}><TextInput style={{ borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 4, padding: 4, fontSize: 11, textAlign: 'right', backgroundColor: '#fff' }} value={r.description || ''} onChangeText={(v) => updEditRow(i, 'description', v)} editable={!r._deleted} /></View>
-                      <View style={{ width: 130, paddingHorizontal: 2, position: 'relative', zIndex: 3000 }}>
+                      <View style={{ width: 100, paddingHorizontal: 2, position: 'relative', zIndex: 500, overflow: 'hidden' }}>
                     <InlineAutocomplete
                       value={r.shipping}
                       onChange={(v: string) => updEditRow(i, 'shipping', v)}
@@ -1190,5 +1225,230 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
         </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
+  );
+}
+
+
+// [MESSENGERS] صفحهٔ چت روبیکا — شبیه صفحهٔ واقعی روبیکا
+function RubikaChatView({ showToast, onClose }: any) {
+  // [ICONS_FONT] — لود کردن فونت Ionicons روی وب
+  const [__iconsLoaded] = useFonts(Ionicons.font);
+  const [contacts, setContacts] = React.useState<any[]>([]);
+  const [selectedChat, setSelectedChat] = React.useState<any>(null);
+  const [messages, setMessages] = React.useState<any[]>([]);
+  const [search, setSearch] = React.useState('');
+  const [text, setText] = React.useState('');
+  const [unread, setUnread] = React.useState<Record<string, number>>({});
+  const [recording, setRecording] = React.useState(false);
+  const [mediaRecorder, setMediaRecorder] = React.useState<any>(null);
+
+  // بارگذاری مخاطبین
+  React.useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem('@mizan_assistant_invoices');
+        const list = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(list)) {
+          const map: Record<string, any> = {};
+          for (const inv of list) {
+            const cc = String(inv.customer_code || '');
+            if (!cc) continue;
+            if (!map[cc]) map[cc] = { chatId: cc, name: inv.customer_name || inv.name || 'مشتری', lastMessage: '', lastTime: '', unread: 0 };
+            if (inv.created_at && (!map[cc].lastTime || inv.created_at > map[cc].lastTime)) {
+              map[cc].lastTime = inv.created_at;
+              const chatRaw = await AsyncStorage.getItem('@mizan_chat_rubika_' + cc);
+              if (chatRaw) {
+                try {
+                  const chatList = JSON.parse(chatRaw);
+                  if (Array.isArray(chatList) && chatList.length) {
+                    const last = chatList[chatList.length - 1];
+                    map[cc].lastMessage = String(last.text || '').substring(0, 40);
+                  }
+                } catch {}
+              }
+            }
+          }
+          for (const cc of Object.keys(map)) {
+            try {
+              const u = await AsyncStorage.getItem('@mizan_unread_rubika_' + cc);
+              map[cc].unread = Number(u || 0) || 0;
+            } catch {}
+          }
+          setContacts(Object.values(map));
+        }
+      } catch {}
+    })();
+  }, []);
+
+  const filtered = contacts.filter((c: any) => !search || String(c.name || '').includes(search));
+
+  const openChat = async (c: any) => {
+    setSelectedChat(c);
+    try {
+      const raw = await AsyncStorage.getItem('@mizan_chat_rubika_' + c.chatId);
+      const list = raw ? JSON.parse(raw) : [];
+      setMessages(Array.isArray(list) ? list : []);
+      await AsyncStorage.setItem('@mizan_unread_rubika_' + c.chatId, '0');
+      setUnread(prev => ({ ...prev, [c.chatId]: 0 }));
+    } catch {}
+  };
+
+  const sendMessage = async () => {
+    if (!text.trim() || !selectedChat) return;
+    try {
+      const { getBotConfig } = await import('./lib.assistant');
+      const cfg = await getBotConfig();
+      const token = String(cfg?.rubika_token || '').trim();
+      if (!token) { showToast?.('توکن ربات تنظیم نشده', true); return; }
+      const { rubikaSendMessage } = await import('./lib.assistant.rubika');
+      const r = await rubikaSendMessage(token, selectedChat.chatId, text);
+      if (r.ok) {
+        const newMsg = { from: 'admin', text, msgId: r.message_id || '', ts: Date.now() };
+        const newList = [...messages, newMsg];
+        setMessages(newList);
+        await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(newList));
+        setText('');
+      } else {
+        showToast?.(r.error || 'خطا در ارسال', true);
+      }
+    } catch (e: any) { showToast?.(e?.message || 'خطا', true); }
+  };
+
+  const startRecording = async () => {
+    try {
+      const { Audio } = await import('expo-av');
+      await Audio.requestPermissionsAsync();
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+      const { recording: rec } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+      setMediaRecorder(rec);
+      setRecording(true);
+    } catch (e: any) { showToast?.('خطا در ضبط: ' + (e?.message || ''), true); }
+  };
+
+  const stopRecording = async () => {
+    try {
+      if (!mediaRecorder) return;
+      await mediaRecorder.stopAndUnloadAsync();
+      const uri = mediaRecorder.getURI();
+      setRecording(false);
+      if (uri && selectedChat) {
+        const { getBotConfig } = await import('./lib.assistant');
+        const cfg = await getBotConfig();
+        const token = String(cfg?.rubika_token || '').trim();
+        const { rubikaSendVoice } = await import('./lib.assistant.rubika');
+        const r = await rubikaSendVoice(token, selectedChat.chatId, uri);
+        if (r.ok) {
+          const newMsg = { from: 'admin', text: '🎤 ویس', msgId: r.message_id || '', ts: Date.now() };
+          const newList = [...messages, newMsg];
+          setMessages(newList);
+          await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(newList));
+        } else {
+          showToast?.(r.error || 'خطا در ارسال ویس', true);
+        }
+      }
+    } catch (e: any) { showToast?.(e?.message || 'خطا', true); }
+  };
+
+  const pickImage = async () => {
+    try {
+      const { launchImageLibraryAsync } = await import('expo-image-picker');
+      const res = await launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+      if (res.canceled) return;
+      const uri = res.assets?.[0]?.uri;
+      if (!uri || !selectedChat) return;
+      const { getBotConfig } = await import('./lib.assistant');
+      const cfg = await getBotConfig();
+      const token = String(cfg?.rubika_token || '').trim();
+      const { rubikaSendPhoto } = await import('./lib.assistant.rubika');
+      const r = await rubikaSendPhoto(token, selectedChat.chatId, uri);
+      if (r.ok) {
+        const newMsg = { from: 'admin', text: '🖼️ تصویر', msgId: r.message_id || '', ts: Date.now() };
+        const newList = [...messages, newMsg];
+        setMessages(newList);
+        await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(newList));
+      } else {
+        showToast?.(r.error || 'خطا در ارسال تصویر', true);
+      }
+    } catch (e: any) { showToast?.(e?.message || 'خطا', true); }
+  };
+
+  return (
+    <View style={{ flex: 1, flexDirection: 'row-reverse', backgroundColor: '#e5ddd5', borderRadius: 0, overflow: 'hidden', minHeight: 500 }}>
+      {/* سمت راست: لیست مخاطبین — کادر جستجو ثابت */}
+      <View style={{ width: 280, borderLeftWidth: 1, borderLeftColor: '#d1d7db', backgroundColor: '#ffffff' }}>
+        <View style={{ padding: 8, borderBottomWidth: 1, borderBottomColor: '#e2e8f0', backgroundColor: '#f0f2f5' }}>
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: '#fff', borderRadius: 6, borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 8 }}>
+            <Ionicons name="search" size={14} color="#64748b" />
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="جستجو..."
+              placeholderTextColor="#64748b"
+              style={{ flex: 1, padding: 8, color: '#111', fontSize: 11, textAlign: 'right' }}
+            />
+          </View>
+        </View>
+        <ScrollView style={{ flex: 1 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
+          {filtered.map((c: any) => (
+            <TouchableOpacity key={c.chatId} onPress={() => openChat(c)} style={{ flexDirection: 'row-reverse', alignItems: 'center', padding: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', backgroundColor: selectedChat?.chatId === c.chatId ? '#e8f2ff' : 'transparent' }}>
+              <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#f59e0b', alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 16 }}>{String(c.name || '?').charAt(0)}</Text>
+              </View>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={{ color: '#111', fontSize: 12, fontWeight: 'bold' }} numberOfLines={1}>{c.name}</Text>
+                <Text style={{ color: '#64748b', fontSize: 10 }} numberOfLines={1}>{c.lastMessage || '-'}</Text>
+              </View>
+              {c.unread > 0 && (
+                <View style={{ backgroundColor: '#22c55e', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
+                  <Text style={{ color: '#fff', fontSize: 10, fontWeight: 'bold' }}>{c.unread}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+      {/* سمت چپ: صفحهٔ چت — کادر نوشتن ثابت */}
+      <View style={{ flex: 1, backgroundColor: '#e5ddd5' }}>
+        {selectedChat ? (
+          <>
+            <View style={{ padding: 10, borderBottomWidth: 1, borderBottomColor: '#d1d7db', flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: '#f0f2f5' }}>
+              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#f59e0b', alignItems: 'center', justifyContent: 'center', marginLeft: 8 }}>
+                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 14 }}>{String(selectedChat.name || '?').charAt(0)}</Text>
+              </View>
+              <Text style={{ color: '#111', fontWeight: 'bold', fontSize: 13 }}>{selectedChat.name}</Text>
+            </View>
+            <ScrollView style={{ flex: 1, padding: 10 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
+              {messages.map((m: any, i: number) => (
+                <View key={i} style={{ alignSelf: m.from === 'admin' ? 'flex-end' : 'flex-start', backgroundColor: m.from === 'admin' ? '#dcf8c6' : '#ffffff', padding: 8, borderRadius: 8, marginBottom: 6, maxWidth: '75%' }}>
+                  <Text style={{ color: '#111', fontSize: 11 }}>{m.text}</Text>
+                </View>
+              ))}
+            </ScrollView>
+            <View style={{ flexDirection: 'row-reverse', padding: 8, borderTopWidth: 1, borderTopColor: '#d1d7db', backgroundColor: '#f0f2f5', alignItems: 'center' }}>
+              <TouchableOpacity onPress={pickImage} style={{ padding: 8 }}>
+                <Ionicons name="image" size={20} color="#64748b" />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={recording ? stopRecording : startRecording} style={{ padding: 8 }}>
+                <Ionicons name={recording ? 'stop-circle' : 'mic'} size={20} color={recording ? '#dc2626' : '#64748b'} />
+              </TouchableOpacity>
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                placeholder="پیام..."
+                placeholderTextColor="#64748b"
+                style={{ flex: 1, padding: 8, borderRadius: 6, backgroundColor: '#fff', color: '#111', fontSize: 11, textAlign: 'right', marginHorizontal: 6, borderWidth: 1, borderColor: '#e2e8f0' }}
+              />
+              <TouchableOpacity onPress={sendMessage} style={{ backgroundColor: '#0ea5e9', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6 }}>
+                <Ionicons name="send" size={16} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          </>
+        ) : (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: '#64748b', fontSize: 12 }}>یک مخاطب را انتخاب کنید</Text>
+          </View>
+        )}
+      </View>
+    </View>
   );
 }

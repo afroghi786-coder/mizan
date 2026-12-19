@@ -1241,6 +1241,8 @@ function RubikaChatView({ showToast, onClose }: any) {
   const [unread, setUnread] = React.useState<Record<string, number>>({});
   const [recording, setRecording] = React.useState(false);
   const [mediaRecorder, setMediaRecorder] = React.useState<any>(null);
+  const [zoomUri, setZoomUri] = React.useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = React.useState<any>(null);
 
   // بارگذاری مخاطبین
   React.useEffect(() => {
@@ -1322,11 +1324,12 @@ function RubikaChatView({ showToast, onClose }: any) {
       const { rubikaSendMessage } = await import('./lib.assistant.rubika');
       const r = await rubikaSendMessage(token, __realChatId, text);
       if (r.ok) {
-        const newMsg = { from: 'admin', text, msgId: r.message_id || '', ts: Date.now() };
+        const newMsg = { from: 'admin', text, msgId: r.message_id || '', ts: Date.now(), ...(replyTarget ? { replyTo: { text: replyTarget.text || '', from: replyTarget.from || 'customer' } } : {}) };
         const newList = [...messages, newMsg];
         setMessages(newList);
         await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(newList));
         setText('');
+        setReplyTarget(null);
       } else {
         showToast?.(r.error || 'خطا در ارسال', true);
       }
@@ -1351,16 +1354,25 @@ function RubikaChatView({ showToast, onClose }: any) {
       const uri = mediaRecorder.getURI();
       setRecording(false);
       if (uri && selectedChat) {
+        let __realChatId = String(selectedChat.chatId || '');
+        try {
+          const __cmRaw = await AsyncStorage.getItem('@mizan_customer_chat_map');
+          const __cm = __cmRaw ? JSON.parse(__cmRaw) : {};
+          if (__cm && __cm[selectedChat.chatId]) __realChatId = String(__cm[selectedChat.chatId]);
+        } catch {}
         const { getBotConfig } = await import('./lib.assistant');
         const cfg = await getBotConfig();
         const token = String(cfg?.rubika_token || '').trim();
+        if (!token) { showToast?.('توکن ربات تنظیم نشده', true); return; }
         const { rubikaSendVoice } = await import('./lib.assistant.rubika');
-        const r = await rubikaSendVoice(token, selectedChat.chatId, uri);
+        if (typeof rubikaSendVoice !== 'function') { showToast?.('ارسال ویس در این نسخه فعال نیست', true); return; }
+        const r = await rubikaSendVoice(token, __realChatId, uri);
         if (r.ok) {
-          const newMsg = { from: 'admin', text: '🎤 ویس', msgId: r.message_id || '', ts: Date.now() };
+          const newMsg = { from: 'admin', text: '🎤 ویس', msgId: r.message_id || '', ts: Date.now(), ...(replyTarget ? { replyTo: { text: replyTarget.text || '', from: replyTarget.from || 'customer' } } : {}) };
           const newList = [...messages, newMsg];
           setMessages(newList);
           await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(newList));
+          setReplyTarget(null);
         } else {
           showToast?.(r.error || 'خطا در ارسال ویس', true);
         }
@@ -1375,16 +1387,24 @@ function RubikaChatView({ showToast, onClose }: any) {
       if (res.canceled) return;
       const uri = res.assets?.[0]?.uri;
       if (!uri || !selectedChat) return;
+      let __realChatId = String(selectedChat.chatId || '');
+      try {
+        const __cmRaw = await AsyncStorage.getItem('@mizan_customer_chat_map');
+        const __cm = __cmRaw ? JSON.parse(__cmRaw) : {};
+        if (__cm && __cm[selectedChat.chatId]) __realChatId = String(__cm[selectedChat.chatId]);
+      } catch {}
       const { getBotConfig } = await import('./lib.assistant');
       const cfg = await getBotConfig();
       const token = String(cfg?.rubika_token || '').trim();
+      if (!token) { showToast?.('توکن ربات تنظیم نشده', true); return; }
       const { rubikaSendPhoto } = await import('./lib.assistant.rubika');
-      const r = await rubikaSendPhoto(token, selectedChat.chatId, uri);
+      const r = await rubikaSendPhoto(token, __realChatId, uri, '🖼️ تصویر از ادمین');
       if (r.ok) {
-        const newMsg = { from: 'admin', text: '🖼️ تصویر', msgId: r.message_id || '', ts: Date.now() };
+        const newMsg = { from: 'admin', text: '🖼️ تصویر', imageUri: uri, msgId: r.message_id || '', ts: Date.now(), ...(replyTarget ? { replyTo: { text: replyTarget.text || '', from: replyTarget.from || 'customer' } } : {}) };
         const newList = [...messages, newMsg];
         setMessages(newList);
         await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(newList));
+        setReplyTarget(null);
       } else {
         showToast?.(r.error || 'خطا در ارسال تصویر', true);
       }
@@ -1392,6 +1412,7 @@ function RubikaChatView({ showToast, onClose }: any) {
   };
 
   return (
+    <>
     <View style={{ flex: 1, flexDirection: 'row-reverse', backgroundColor: '#e5ddd5', borderRadius: 0, overflow: 'hidden', minHeight: 500 }}>
       {/* سمت راست: لیست مخاطبین — کادر جستجو ثابت */}
       <View style={{ width: 280, borderLeftWidth: 1, borderLeftColor: '#d1d7db', backgroundColor: '#ffffff' }}>
@@ -1437,15 +1458,56 @@ function RubikaChatView({ showToast, onClose }: any) {
               <Text style={{ color: '#111', fontWeight: 'bold', fontSize: 13 }}>{selectedChat.name}</Text>
             </View>
             <ScrollView style={{ flex: 1, padding: 10 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
-              {messages.map((m: any, i: number) => (
-                <View key={i} style={{ alignSelf: m.from === 'admin' ? 'flex-end' : 'flex-start', backgroundColor: m.from === 'admin' ? '#dcf8c6' : '#ffffff', padding: 8, borderRadius: 8, marginBottom: 6, maxWidth: '75%' }}>
-                  {m.imageUri ? (
-                    <Image source={{ uri: m.imageUri }} style={{ width: 200, height: 200, borderRadius: 8, marginBottom: m.text ? 4 : 0 }} resizeMode="contain" />
-                  ) : null}
-                  {m.text ? <Text style={{ color: '#111', fontSize: 11 }}>{m.text}</Text> : null}
-                </View>
-              ))}
+              {(() => {
+                let __lastDate = '';
+                const __out: any[] = [];
+                messages.forEach((m: any, i: number) => {
+                  const __d = new Date(Number(m.ts) || Date.now());
+                  const __dk = __d.toDateString();
+                  if (__dk !== __lastDate) {
+                    __lastDate = __dk;
+                    let __dl = '';
+                    try { __dl = __d.toLocaleDateString('fa-IR', { weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit' }); }
+                    catch { __dl = __dk; }
+                    __out.push(<View key={'dt-' + i} style={{ alignItems: 'center', marginVertical: 8 }}><View style={{ backgroundColor: 'rgba(0,0,0,0.15)', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10 }}><Text style={{ color: '#111', fontSize: 10, fontWeight: 'bold' }}>{__dl}</Text></View></View>);
+                  }
+                  let __tl = '';
+                  try { __tl = __d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }); }
+                  catch { __tl = String(__d.getHours()).padStart(2, '0') + ':' + String(__d.getMinutes()).padStart(2, '0'); }
+                  __out.push(
+                    <TouchableOpacity key={'m-' + i} activeOpacity={0.8} onLongPress={() => setReplyTarget(m)} delayLongPress={400}
+                      style={{ alignSelf: m.from === 'admin' ? 'flex-end' : 'flex-start', backgroundColor: m.from === 'admin' ? '#dcf8c6' : '#ffffff', padding: 8, borderRadius: 8, marginBottom: 6, maxWidth: '75%' }}>
+                      {m.replyTo && m.replyTo.text ? (
+                        <View style={{ borderRightWidth: 3, borderRightColor: '#0ea5e9', paddingRight: 6, paddingVertical: 2, marginBottom: 4, backgroundColor: 'rgba(14,165,233,0.08)', borderRadius: 4 }}>
+                          <Text style={{ color: '#0ea5e9', fontSize: 9, fontWeight: 'bold' }}>{m.replyTo.from === 'admin' ? 'شما' : 'مشتری'}</Text>
+                          <Text style={{ color: '#475569', fontSize: 10 }} numberOfLines={2}>{m.replyTo.text}</Text>
+                        </View>
+                      ) : null}
+                      {m.imageUri ? (
+                        <TouchableOpacity onPress={() => setZoomUri(m.imageUri)} activeOpacity={0.85}>
+                          <Image source={{ uri: m.imageUri }} style={{ width: 200, height: 200, borderRadius: 8, marginBottom: m.text ? 4 : 0 }} resizeMode="contain" />
+                          <Text style={{ color: '#64748b', fontSize: 8, textAlign: 'center', marginTop: 2 }}>🔍 برای بزرگ‌نمایی کلیک کنید</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {m.text ? <Text style={{ color: '#111', fontSize: 11 }}>{m.text}</Text> : null}
+                      <Text style={{ color: '#64748b', fontSize: 9, textAlign: 'left', marginTop: 3 }}>{__tl}</Text>
+                    </TouchableOpacity>
+                  );
+                });
+                return __out;
+              })()}
             </ScrollView>
+            {replyTarget ? (
+              <View style={{ flexDirection: 'row-reverse', alignItems: 'center', padding: 6, backgroundColor: '#e8f2ff', borderTopWidth: 1, borderTopColor: '#cbd5e1' }}>
+                <TouchableOpacity onPress={() => setReplyTarget(null)} style={{ paddingHorizontal: 8 }}>
+                  <Ionicons name="close-circle" size={18} color="#dc2626" />
+                </TouchableOpacity>
+                <View style={{ flex: 1, borderRightWidth: 3, borderRightColor: '#0ea5e9', paddingRight: 6 }}>
+                  <Text style={{ color: '#0ea5e9', fontSize: 9, fontWeight: 'bold' }}>پاسخ به {replyTarget.from === 'admin' ? 'خودتان' : 'مشتری'}</Text>
+                  <Text style={{ color: '#475569', fontSize: 10 }} numberOfLines={1}>{replyTarget.text || (replyTarget.imageUri ? '🖼️ تصویر' : '')}</Text>
+                </View>
+              </View>
+            ) : null}
             <View style={{ flexDirection: 'row-reverse', padding: 8, borderTopWidth: 1, borderTopColor: '#d1d7db', backgroundColor: '#f0f2f5', alignItems: 'center' }}>
               <TouchableOpacity onPress={pickImage} style={{ padding: 8 }}>
                 <Ionicons name="image" size={20} color="#64748b" />
@@ -1472,5 +1534,18 @@ function RubikaChatView({ showToast, onClose }: any) {
         )}
       </View>
     </View>
+
+    {/* 🔍 زوم تصویر */}
+    {zoomUri ? (
+      <Modal visible={true} transparent animationType="fade" onRequestClose={() => setZoomUri(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', alignItems: 'center' }}>
+          <TouchableOpacity onPress={() => setZoomUri(null)} style={{ position: 'absolute', top: 20, right: 20, padding: 10, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 20, zIndex: 10 }}>
+            <Ionicons name="close" size={24} color="#fff" />
+          </TouchableOpacity>
+          <Image source={{ uri: zoomUri }} style={{ width: '95%', height: '85%' }} resizeMode="contain" />
+        </View>
+      </Modal>
+    ) : null}
+    </>
   );
 }

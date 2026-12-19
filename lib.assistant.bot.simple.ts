@@ -661,6 +661,13 @@ async function __mirrorAdminMsgToMessengers(customerCode: string, text: string, 
     let list: any[] = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) list = [];
     list.push({ from: (extra && (extra as any).from) || 'admin', text, msgId: msgId || '', ts: Date.now(), ...(extra || {}) });
+    if (extra && (extra as any).from === 'customer') {
+      try {
+        const __uk = '@mizan_unread_rubika_' + cc;
+        const __curU = Number(await AsyncStorage.getItem(__uk) || 0) || 0;
+        await AsyncStorage.setItem(__uk, String(__curU + 1));
+      } catch {}
+    }
     await AsyncStorage.setItem(key, JSON.stringify(list));
   } catch (e: any) { console.log('[MIRROR_ERR]', e && e.message); }
 }
@@ -972,6 +979,12 @@ async function _mzOrderHook(t: string, id: string, raw: string, low: string, st:
 async function handle(t: string, id: string, text: string, msgId: string, replyTo?: string): Promise<void> {
   if (_mzSeenOnce(msgId, id, text)) { console.log('[BOT_SKIP] duplicate', msgId); return; }
     try {
+      if (!String(text || '').trim()) {
+        const __inner: any = (globalThis as any).__lastInner || {};
+        console.log('[BOT_IN_MEDIA_DETAIL]', JSON.stringify(__inner).slice(0, 800));
+      }
+    } catch {}
+    try {
       const __cfgM = await getBotConfig();
       const __admM = String((__cfgM && (__cfgM as any).rubika_admin_chat_id) || '').trim();
       if (id !== __admM && String(text || '').trim()) {
@@ -1056,6 +1069,23 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
               const __invNum = __lastPay?.invoiceNumber || __pay.invoiceNumber || '-';
               const __payDate = __lastPay?.date || __pay.date || '-';
               const __custCode = __lastPay?.customerCode || __pay.customerCode || '';
+    let __resolvedCustCode = __custCode;
+    if (!__resolvedCustCode) {
+      try {
+        const __cmR = await AsyncStorage.getItem('@mizan_customer_chat_map');
+        const __cmM = __cmR ? JSON.parse(__cmR) : {};
+        for (const [k, v] of Object.entries(__cmM || {})) { if (String(v) === String(__foundChatId)) { __resolvedCustCode = String(k); break; } }
+      } catch {}
+    }
+    let __resolvedInv = (globalThis as any).__pendingInvoiceNumber || __invNum;
+    if (!__resolvedInv || __resolvedInv === '-') {
+      try {
+        const __aiR = await AsyncStorage.getItem('@mizan_assistant_invoices');
+        const __aiL = __aiR ? JSON.parse(__aiR) : [];
+        const __custInvs = (__aiL || []).filter((a: any) => String(a.customer_code || '') === String(__resolvedCustCode));
+        if (__custInvs.length) __resolvedInv = String(__custInvs[__custInvs.length - 1].invoice_number || '');
+      } catch {}
+    }
 
               // ثبت واریزی تأییدشده در K_ASSISTANT_INVOICES (تب سفارش‌ها)
               try {
@@ -1064,7 +1094,7 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
                 if (Array.isArray(__ainv)) {
                   // [PAYMENT_ROW] ثبت اطلاعات پرداخت در مودال ویرایش همان فاکتور
                   // پیدا کردن فاکتور اصلی مشتری
-                  const __origInv = __ainv.find((a: any) => String(a.invoice_number || '') === String(__invNum) && String(a.customer_code || '') === String(__custCode));
+                  const __origInv = __ainv.find((a: any) => String(a.invoice_number || '') === String(__resolvedInv || __invNum) && String(a.customer_code || '') === String(__resolvedCustCode || __custCode));
                   if (__origInv) {
                     // افزودن ردیف جدید به items فاکتور اصلی
                     __origInv.items = Array.isArray(__origInv.items) ? __origInv.items : [];
@@ -1517,13 +1547,14 @@ export function setBotRateLimitFlag(v: boolean): void {
 }
 
 
-export async function processAdminReplyFromMessengers(customerCode: string, text: string): Promise<{ processed: boolean }> {
+export async function processAdminReplyFromMessengers(customerCode: string, text: string, invoiceNumber?: string): Promise<{ processed: boolean }> {
   try {
     let __pay: any = parsePaymentForm(text);
     if (!__pay.amount || String(__pay.amount).length < 3) {
       const __ft = __extractPaymentFreeText(text);
       if (__ft && __ft.amount) {
         __pay = { ...__pay, amount: String(__ft.amount), bank: __ft.bank || __pay.bank || '', accountHolder: __ft.accountHolder || __pay.accountHolder || '' };
+        text = 'مبلغ: ' + __pay.amount + '\nنام بانک: ' + (__pay.bank || '') + '\nصاحب حساب: ' + (__pay.accountHolder || '');
       }
     }
     if (!__pay.amount || String(__pay.amount).length < 3) {
@@ -1571,7 +1602,9 @@ export async function processAdminReplyFromMessengers(customerCode: string, text
     const tk = String((cfg as any)?.rubika_token || '').trim();
     if (!tk) return { processed: false };
     const msgId = 'msg_' + Date.now();
+    if (invoiceNumber) { (globalThis as any).__pendingInvoiceNumber = invoiceNumber; }
     await handle(tk, adm, text, msgId, adminMsgId);
+    (globalThis as any).__pendingInvoiceNumber = null;
     return { processed: true };
   } catch (e: any) { console.log('[PROCESS_ADMIN_MSG_ERR]', e && e.message); return { processed: false }; }
 }

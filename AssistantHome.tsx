@@ -1230,6 +1230,25 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
 
 
 // [MESSENGERS] صفحهٔ چت روبیکا — شبیه صفحهٔ واقعی روبیکا
+function __playNotifSound() {
+  try {
+    if (Platform.OS === 'web') {
+      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (AC) {
+        const ctx = new AC();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.frequency.value = 880; gain.gain.value = 0.12;
+        osc.start(); osc.stop(ctx.currentTime + 0.15);
+      }
+    } else {
+      const { Vibration } = require('react-native');
+      Vibration.vibrate(200);
+    }
+  } catch {}
+}
+
 function RubikaChatView({ showToast, onClose }: any) {
   // [ICONS_FONT] — لود کردن فونت Ionicons روی وب
   const [__iconsLoaded] = useFonts(Ionicons.font);
@@ -1292,7 +1311,7 @@ function RubikaChatView({ showToast, onClose }: any) {
         const __raw = await AsyncStorage.getItem('@mizan_chat_rubika_' + selectedChat.chatId);
         const __list = __raw ? JSON.parse(__raw) : [];
         if (Array.isArray(__list)) {
-          setMessages((prev: any[]) => (__list.length > prev.length ? __list : prev));
+          setMessages((prev: any[]) => { if (__list.length > prev.length) { try { __playNotifSound(); } catch {} } return __list.length > prev.length ? __list : prev; });
         }
       } catch {}
     }, 2500);
@@ -1325,6 +1344,13 @@ function RubikaChatView({ showToast, onClose }: any) {
       setLastReadIndex(lr);
       await AsyncStorage.setItem('@mizan_unread_rubika_' + c.chatId, '0');
       setUnread(prev => ({ ...prev, [c.chatId]: 0 }));
+      setTimeout(() => {
+        try {
+          if (messagesScrollRef.current && (globalThis as any).__unreadDivY > 0) {
+            messagesScrollRef.current.scrollTo({ y: Math.max(0, (globalThis as any).__unreadDivY - 80), animated: false });
+          }
+        } catch {}
+      }, 350);
     } catch {}
   };
 
@@ -1335,7 +1361,7 @@ function RubikaChatView({ showToast, onClose }: any) {
       try {
         const __mod = await import('./lib.assistant.bot.simple');
         if (__mod && typeof __mod.processAdminReplyFromMessengers === 'function') {
-          const __res = await __mod.processAdminReplyFromMessengers(selectedChat.chatId, text);
+          const __res = await __mod.processAdminReplyFromMessengers(selectedChat.chatId, text, replyTarget?.invoiceNumber || '');
           __isConf = !!(__res && __res.processed);
         }
       } catch (e: any) { console.log('[UI_CONF_ERR]', e && e.message); }
@@ -1497,7 +1523,7 @@ function RubikaChatView({ showToast, onClose }: any) {
                 messages.forEach((m: any, i: number) => {
     if (i === lastReadIndex && lastReadIndex > 0 && lastReadIndex < messages.length) {
       __out.push(
-        <View key={'unread-' + i} style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
+        <View key={'unread-' + i} onLayout={(e) => { try { (globalThis as any).__unreadDivY = e.nativeEvent.layout.y; } catch {} }} style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
           <View style={{ flex: 1, height: 1, backgroundColor: '#cbd5e1' }} />
           <Text style={{ marginHorizontal: 8, fontSize: 10, color: '#64748b', fontWeight: 'bold' }}>پیام‌های خوانده نشده</Text>
           <View style={{ flex: 1, height: 1, backgroundColor: '#cbd5e1' }} />
@@ -1531,7 +1557,7 @@ function RubikaChatView({ showToast, onClose }: any) {
                           <Text style={{ color: '#64748b', fontSize: 8, textAlign: 'center', marginTop: 2 }}>🔍 برای بزرگ‌نمایی کلیک کنید</Text>
                         </TouchableOpacity>
                       ) : null}
-                      {m.text ? <Text style={{ color: '#111', fontSize: 11 }}>{m.text}</Text> : null}
+                      {m.text ? <Text style={{ color: '#111', fontSize: 14 }}>{m.text}</Text> : null}
                       <Text style={{ color: '#64748b', fontSize: 9, textAlign: 'left', marginTop: 3 }}>{__tl}</Text>
                     </TouchableOpacity>
                   );

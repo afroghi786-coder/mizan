@@ -1243,6 +1243,8 @@ function RubikaChatView({ showToast, onClose }: any) {
   const [mediaRecorder, setMediaRecorder] = React.useState<any>(null);
   const [zoomUri, setZoomUri] = React.useState<string | null>(null);
   const [replyTarget, setReplyTarget] = React.useState<any>(null);
+  const [lastReadIndex, setLastReadIndex] = React.useState<number>(0);
+  const messagesScrollRef = React.useRef<any>(null);
 
   // بارگذاری مخاطبین
   React.useEffect(() => {
@@ -1282,6 +1284,34 @@ function RubikaChatView({ showToast, onClose }: any) {
     })();
   }, []);
 
+  // Real-time polling
+  React.useEffect(() => {
+    if (!selectedChat) return;
+    const __timer = setInterval(async () => {
+      try {
+        const __raw = await AsyncStorage.getItem('@mizan_chat_rubika_' + selectedChat.chatId);
+        const __list = __raw ? JSON.parse(__raw) : [];
+        if (Array.isArray(__list)) {
+          setMessages((prev: any[]) => (__list.length > prev.length ? __list : prev));
+        }
+      } catch {}
+    }, 2500);
+    return () => clearInterval(__timer);
+  }, [selectedChat]);
+
+  // Auto-scroll
+  React.useEffect(() => {
+    if (messagesScrollRef.current) {
+      try { messagesScrollRef.current.scrollToEnd?.({ animated: true }); } catch {}
+    }
+  }, [messages.length]);
+
+  // Mark as read
+  React.useEffect(() => {
+    if (!selectedChat) return;
+    try { AsyncStorage.setItem('@mizan_chat_lastread_' + selectedChat.chatId, String(messages.length)); } catch {}
+  }, [messages.length, selectedChat]);
+
   const filtered = contacts.filter((c: any) => !search || String(c.name || '').includes(search));
 
   const openChat = async (c: any) => {
@@ -1290,6 +1320,9 @@ function RubikaChatView({ showToast, onClose }: any) {
       const raw = await AsyncStorage.getItem('@mizan_chat_rubika_' + c.chatId);
       const list = raw ? JSON.parse(raw) : [];
       setMessages(Array.isArray(list) ? list : []);
+      const lrRaw = await AsyncStorage.getItem('@mizan_chat_lastread_' + c.chatId);
+      const lr = parseInt(lrRaw || '0', 10) || 0;
+      setLastReadIndex(lr);
       await AsyncStorage.setItem('@mizan_unread_rubika_' + c.chatId, '0');
       setUnread(prev => ({ ...prev, [c.chatId]: 0 }));
     } catch {}
@@ -1457,11 +1490,20 @@ function RubikaChatView({ showToast, onClose }: any) {
               </View>
               <Text style={{ color: '#111', fontWeight: 'bold', fontSize: 13 }}>{selectedChat.name}</Text>
             </View>
-            <ScrollView style={{ flex: 1, padding: 10 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
+            <ScrollView ref={messagesScrollRef} style={{ flex: 1, padding: 10 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
               {(() => {
                 let __lastDate = '';
                 const __out: any[] = [];
                 messages.forEach((m: any, i: number) => {
+    if (i === lastReadIndex && lastReadIndex > 0 && lastReadIndex < messages.length) {
+      __out.push(
+        <View key={'unread-' + i} style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
+          <View style={{ flex: 1, height: 1, backgroundColor: '#cbd5e1' }} />
+          <Text style={{ marginHorizontal: 8, fontSize: 10, color: '#64748b', fontWeight: 'bold' }}>پیام‌های خوانده نشده</Text>
+          <View style={{ flex: 1, height: 1, backgroundColor: '#cbd5e1' }} />
+        </View>
+      );
+    }
                   const __d = new Date(Number(m.ts) || Date.now());
                   const __dk = __d.toDateString();
                   if (__dk !== __lastDate) {
@@ -1521,6 +1563,10 @@ function RubikaChatView({ showToast, onClose }: any) {
                 placeholder="پیام..."
                 placeholderTextColor="#64748b"
                 style={{ flex: 1, padding: 8, borderRadius: 6, backgroundColor: '#fff', color: '#111', fontSize: 11, textAlign: 'right', marginHorizontal: 6, borderWidth: 1, borderColor: '#e2e8f0' }}
+              
+                onSubmitEditing={sendMessage}
+                blurOnSubmit={false}
+                returnKeyType="send"
               />
               <TouchableOpacity onPress={sendMessage} style={{ backgroundColor: '#0ea5e9', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6 }}>
                 <Ionicons name="send" size={16} color="#fff" />

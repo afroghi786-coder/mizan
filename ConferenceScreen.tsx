@@ -416,7 +416,11 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
 
     try {
       const isTeacher = room.ownerId === profile.userId;
-      const tokenToUse = isTeacher ? lkTeacherToken : lkStudentToken;
+      let tokenToUse = (room.ownerId === profile.userId) ? lkTeacherToken : lkStudentToken;
+    // منطق fallback: اگر توکن اصلی خالی بود، از توکن دیگر استفاده کن
+    if (!tokenToUse) {
+        tokenToUse = (room.ownerId === profile.userId) ? lkStudentToken : lkTeacherToken;
+    }
 
       const newRoom = new LiveKitRoom({
         adaptiveStream: true,
@@ -448,7 +452,15 @@ function ActiveRoomView({ room, profile, onLeave, onRoomUpdate }: {
         });
       });
 
-      await newRoom.connect(lkUrl, tokenToUse);
+      
+    console.log('🔑 [DEBUG] URL:', lkUrl);
+    console.log('🔑 [DEBUG] توکن استاد در حافظه هست؟', !!lkTeacherToken);
+    console.log('🔑 [DEBUG] توکن شاگرد در حافظه هست؟', !!lkStudentToken);
+    console.log('🔑 [DEBUG] نقش تشخیص داده شده:', (room.ownerId === profile.userId) ? 'استاد' : 'شاگرد');
+    console.log('🔑 [DEBUG] توکن نهایی ارسالی به سرور:', tokenToUse ? tokenToUse.substring(0, 40) + '...' : '❌ خالی (NULL/Undefined)');
+    
+    await newRoom.connect(lkUrl, tokenToUse);
+
 
       if (localStream) {
         await newRoom.localParticipant.setCameraEnabled(!isVideoOff);

@@ -1231,7 +1231,15 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
       if (st.step === 'ask_qty') {
         if (dig(raw) === '0') { await clearState(id); await botSend(t, id, 'تعداد انتخاب نشد.', { rows: [row(B_LIST), row(B_HOME)] }); return; }
         const n = parseInt(dig(raw), 10);
-        if (!n || n <= 0 || n > 999) { await botSend(t, id, '⚠️ عدد بین 1 تا 999 وارد کنید.', { rows: [row('1', '2', '3'), row(B_BACK)] }); return; }
+        if (!n || n <= 0 || n > 999) {
+          try {
+            const __cfgQ = await getBotConfig();
+            const __admQ = String((__cfgQ && (__cfgQ as any).rubika_admin_chat_id) || '').trim();
+            if (id === __admQ) { await botSend(t, id, '⚠️ عدد بین 1 تا 999 وارد کنید.', { rows: [row('1', '2', '3'), row(B_BACK)] }); }
+            else { await clearState(id); }
+          } catch { await clearState(id); }
+          return;
+        }
         await addAndNext(t, id, st.code, st.name, st.price, n); return;
       }
       if (st.step === 'list') {
@@ -1242,21 +1250,51 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
           const pr = prods.find(x => String(x.code) === String(codes[n - 1]));
           if (pr) { await setState(id, { step: 'ask_qty', code: String(pr.code), name: String(pr.name), price: Number(pr.price || 0) }); await askQty(t, id, pr.name, pr.price); return; }
         }
-        await botSend(t, id, '⚠️ شماره نامعتبر.', { rows: [row(B_LIST), row(B_HOME)] }); return;
+        try {
+        const __cfgL = await getBotConfig();
+        const __admL = String((__cfgL && (__cfgL as any).rubika_admin_chat_id) || '').trim();
+        if (id === __admL) { await botSend(t, id, '⚠️ شماره نامعتبر.', { rows: [row(B_LIST), row(B_HOME)] }); }
+        else { await clearState(id); }
+      } catch { await clearState(id); }
+      return;
       }
       if (st.step === 'ask_name') {
-        if (raw.length < 3) { await botSend(t, id, '⚠️ نام کوتاه است.'); return; }
+        if (raw.length < 3) {
+          try {
+            const __cfgN = await getBotConfig();
+            const __admN = String((__cfgN && (__cfgN as any).rubika_admin_chat_id) || '').trim();
+            if (id === __admN) { await botSend(t, id, '⚠️ نام کوتاه است.'); }
+            else { await clearState(id); }
+          } catch { await clearState(id); }
+          return;
+        }
         await setState(id, { step: 'ask_phone', name: raw.slice(0, 60) });
         await botSend(t, id, '📞 شماره تماس؟ (مثال: 0700000000)', { rows: [row(B_CANCEL), row(B_HOME)] }); return;
       }
       if (st.step === 'ask_phone') {
         const ph = dig(raw);
-        if (ph.length < 8) { await botSend(t, id, '⚠️ شماره نامعتبر. مثال: 0700000000'); return; }
+        if (ph.length < 8) {
+          try {
+            const __cfgP = await getBotConfig();
+            const __admP = String((__cfgP && (__cfgP as any).rubika_admin_chat_id) || '').trim();
+            if (id === __admP) { await botSend(t, id, '⚠️ شماره نامعتبر. مثال: 0700000000'); }
+            else { await clearState(id); }
+          } catch { await clearState(id); }
+          return;
+        }
         await setState(id, { step: 'ask_address', name: st.name, phone: ph });
         await botSend(t, id, '📍 آدرس؟', { rows: [row(B_CANCEL), row(B_HOME)] }); return;
       }
       if (st.step === 'ask_address') {
-        if (raw.length < 5) { await botSend(t, id, '⚠️ آدرس کوتاه است.'); return; }
+        if (raw.length < 5) {
+          try {
+            const __cfgA = await getBotConfig();
+            const __admA = String((__cfgA && (__cfgA as any).rubika_admin_chat_id) || '').trim();
+            if (id === __admA) { await botSend(t, id, '⚠️ آدرس کوتاه است.'); }
+            else { await clearState(id); }
+          } catch { await clearState(id); }
+          return;
+        }
         await setState(id, { step: 'ask_shipping', name: st.name, phone: st.phone, address: raw.slice(0, 200) });
         await botSend(t, id, '🚚 باربری؟ (اگر ندارد: ندارد)', { rows: [row('باربری ندارد'), row(B_HOME)] }); return;
       }
@@ -1430,6 +1468,11 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
           if (!txt) continue;
 
           console.log('[BOT_IN]', chatId.substring(0, 10), msgId, JSON.stringify(txt.substring(0, 40)));
+        try {
+          if (!txt || txt.length === 0) {
+            console.log('[BOT_IN_MEDIA]', JSON.stringify(inner).slice(0, 600));
+          }
+        } catch {}
           await handle(token, chatId, txt, msgId, replyTo);
           // [CHAT_SAVE] ذخیره پیام مشتری در K_CHAT_RUBIKA + افزایش unread
           try {
@@ -1481,6 +1524,33 @@ export async function processAdminReplyFromMessengers(customerCode: string, text
       const __ft = __extractPaymentFreeText(text);
       if (__ft && __ft.amount) {
         __pay = { ...__pay, amount: String(__ft.amount), bank: __ft.bank || __pay.bank || '', accountHolder: __ft.accountHolder || __pay.accountHolder || '' };
+      }
+    }
+    if (!__pay.amount || String(__pay.amount).length < 3) {
+      const __isConf = /تایید|تأیید|confirm|ok|✅/i.test(String(text));
+      if (__isConf) {
+        try {
+          const __cmRaw = await AsyncStorage.getItem('@mizan_customer_chat_map');
+          const __cm = __cmRaw ? JSON.parse(__cmRaw) : {};
+          const __chatId = String(__cm[customerCode] || '');
+          if (__chatId) {
+            const __pRaw = await AsyncStorage.getItem(K_PAYMENTS);
+            const __pAll = __pRaw ? JSON.parse(__pRaw) : [];
+            if (Array.isArray(__pAll)) {
+              for (let __i = __pAll.length - 1; __i >= 0; __i--) {
+                if (String(__pAll[__i]?.chatId || '') === __chatId) {
+                  const __amt = __pAll[__i]?.amount;
+                  if (__amt) {
+                    text = 'مبلغ: ' + __amt + '\nنام بانک: ' + (__pAll[__i]?.bank || '') + '\nصاحب حساب: ' + (__pAll[__i]?.accountHolder || '');
+                    __pay = parsePaymentForm(text);
+                    console.log('[PROCESS_ADMIN_MSG_FB] amount:', __amt);
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        } catch (e: any) { console.log('[PROCESS_ADMIN_MSG_FB_ERR]', e && e.message); }
       }
     }
     if (!__pay.amount || String(__pay.amount).length < 3) return { processed: false };

@@ -1496,44 +1496,7 @@ function RubikaChatView({ showToast, onClose }: any) {
   };
 
   // [AUDIO_CONVERT] تبدیل صدا به MP3 — ویندوز (ffmpeg.wasm) + گوشی (expo-av)
-  const __convertAudioToMp3 = async (audioUri: string): Promise<string> => {
-    try {
-      if (Platform.OS === 'web') {
-        // ویندوز (Electron): ffmpeg.wasm
-        const { createFFmpeg, fetchFile } = await import('@ffmpeg/ffmpeg');
-        const ffmpeg = createFFmpeg({ log: false });
-        if (!ffmpeg.isLoaded()) await ffmpeg.load();
-        ffmpeg.FS('writeFile', 'in.webm', await fetchFile(audioUri));
-        await ffmpeg.run('-i', 'in.webm', '-vn', '-ar', '44100', '-ac', '1', '-b:a', '64k', 'out.mp3');
-        const data = ffmpeg.FS('readFile', 'out.mp3');
-        const blob = new Blob([data.buffer], { type: 'audio/mp3' });
-        return URL.createObjectURL(blob);
-      } else {
-        // گوشی: expo-av — تلاش برای ضبط MP3 مستقیم
-        try {
-          const { Audio } = await import('expo-av');
-          const { uri: mp3Uri } = await Audio.Sound.createAsync({ uri: audioUri });
-          // اگر فایل اصلی m4a است — باید تبدیل شود — اما expo-av نمی‌تواند مستقیماً تبدیل کند
-          // راه‌حل: استفاده از ffmpeg-expo (اگر نصب باشد)
-          try {
-            const ffmpegExpo = await import('ffmpeg-expo');
-            const outPath = audioUri.replace(/\.(m4a|webm|caf)$/i, '_converted.mp3');
-            await ffmpegExpo.execute(['-i', audioUri, '-vn', '-ar', '44100', '-ac', '1', '-b:a', '64k', outPath]);
-            return outPath;
-          } catch {
-            console.log('[AUDIO_CONVERT] ffmpeg-expo unavailable — returning original');
-            return audioUri;
-          }
-        } catch (e: any) {
-          console.log('[AUDIO_CONVERT_MOBILE_ERR]', e && e.message);
-          return audioUri;
-        }
-      }
-    } catch (e: any) {
-      console.log('[AUDIO_CONVERT_ERR]', e && e.message);
-      return audioUri;
-    }
-  };
+  const __convertAudioToMp3 = async (audioUri: string): Promise<string> => { return audioUri; }; // خنثی‌سازی شده برای جلوگیری از کرش
 
   const stopRecording = async () => {
     try {

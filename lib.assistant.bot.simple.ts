@@ -1602,7 +1602,14 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
           }
           if (!txt) continue;
 
-          console.log('[BOT_IN]', chatId.substring(0, 10), msgId, JSON.stringify(txt.substring(0, 40)));
+          // [MEDIA_DEBUG] بررسی وجود مدیا در پیام
+const hasMedia = msg.photo || msg.voice || msg.file || msg.document || msg.audio || msg.new_message?.file;
+if (hasMedia) {
+    const mediaKeys = Object.keys(msg).filter(k => ['photo','voice','file','document','audio','new_message'].includes(k));
+    console.log('[BOT_IN_MEDIA]', chatId.substring(0, 10), msgId, 'Types:', mediaKeys.join(','), 'Preview:', JSON.stringify(msg).substring(0, 300));
+} else {
+    console.log('[BOT_IN]', chatId.substring(0, 10), msgId, JSON.stringify((txt||'').substring(0, 40)));
+}
         try {
           if (!String(txt || '').trim()) {
             const __keys = Object.keys(inner || {});

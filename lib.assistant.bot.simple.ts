@@ -48,7 +48,35 @@ function toLatin(s: string): string {
 function dig(s: string): string { return toLatin(String(s || '')).replace(/[^0-9]/g, ''); }
 function sleep(ms: number): Promise<void> { return new Promise(r => setTimeout(r, ms)); }
 
+const __mizanNetState = (() => {
+  const g: any = globalThis as any;
+  if (!g.__mizanNetState) {
+    g.__mizanNetState = { online: true, failCount: 0, lastSuccess: Date.now(), lastFail: 0 };
+  }
+  return g.__mizanNetState;
+})();
+
 async function api(token: string, method: string, body: any): Promise<{ ok: boolean; status?: string; data?: any }> {
+  const __timeoutMs = (method === 'getUpdates' ? 45000 : 20000);
+  const __r: any = await Promise.race([
+    __apiImpl(token, method, body),
+    new Promise<any>((res) => setTimeout(() => res({ ok: false, status: 'TIMEOUT' }), __timeoutMs)),
+  ]);
+  try {
+    if (__r && __r.ok) {
+      __mizanNetState.online = true;
+      __mizanNetState.failCount = 0;
+      __mizanNetState.lastSuccess = Date.now();
+    } else if (__r && (__r.status === 'NET' || __r.status === 'TIMEOUT')) {
+      __mizanNetState.failCount++;
+      __mizanNetState.lastFail = Date.now();
+      if (__mizanNetState.failCount >= 3) __mizanNetState.online = false;
+    }
+  } catch {}
+  return __r;
+}
+
+async function __apiImpl(token: string, method: string, body: any): Promise<{ ok: boolean; status?: string; data?: any }> {
   try {
     const url = RUBIKA_BASE + '/' + token + '/' + method;
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -68,10 +96,33 @@ const _minGap = 3000;
 let _lastSendAt = 0;
 let _sendChain: Promise<any> = Promise.resolve();
 
+let __enqActive = 0;
+const __enqMax = 2;
+let __enqNextSlot = 0;
+const __enqQueue: Array<() => void> = [];
+
 function enqueue<T>(job: () => Promise<T>): Promise<T> {
-  const run = _sendChain.then(job, job);
-  _sendChain = run.then(() => undefined, () => undefined);
-  return run;
+  return new Promise<T>((resolve, reject) => {
+    const run = async () => {
+      __enqActive++;
+      try {
+        const now = Date.now();
+        const wait = Math.max(0, __enqNextSlot - now);
+        __enqNextSlot = now + wait + 500;
+        if (wait > 0) await sleep(wait);
+        const r = await job();
+        resolve(r);
+      } catch (e) {
+        reject(e);
+      } finally {
+        __enqActive--;
+        const next = __enqQueue.shift();
+        if (next) next();
+      }
+    };
+    if (__enqActive < __enqMax) run();
+    else __enqQueue.push(run);
+  });
 }
 
 /* ---------------- نقشه دکمه‌ها ---------------- */
@@ -459,7 +510,7 @@ async function issueInv(t: string, id: string, st: any, cart: any[]) {
   }
 
   let inv = '';
-  try { inv = await generateInvoiceNumber(); } catch { inv = 'BOT' + String(new Date().getFullYear()).slice(-2) + String(new Date().getMonth() + 1).padStart(2, '0') + String(new Date().getDate()).padStart(2, '0') + '_1001'; }
+  try { inv = await generateInvoiceNumber(true); } catch { inv = 'BOT' + String(new Date().getFullYear()).slice(-2) + String(new Date().getMonth() + 1).padStart(2, '0') + String(new Date().getDate()).padStart(2, '0') + '_1001'; }
 
   try {
     await issueAssistantInvoice({
@@ -652,6 +703,36 @@ function __extractPaymentFreeText(text: string) {
   }
 }
 
+function __playMessengerSound(): void {
+  try {
+    const g: any = globalThis as any;
+    if (typeof g !== 'undefined' && (g.AudioContext || g.webkitAudioContext)) {
+      const AC = g.AudioContext || g.webkitAudioContext;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      const __tone = (freq: number, start: number, dur: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.2, start + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur);
+      };
+      __tone(1047, now, 0.14);
+      __tone(1319, now + 0.14, 0.18);
+      return;
+    }
+    if (typeof navigator !== 'undefined' && (navigator as any).vibrate) {
+      (navigator as any).vibrate([80, 50, 80]);
+    }
+  } catch {}
+}
+
 async function __mirrorAdminMsgToMessengers(customerCode: string, text: string, msgId: string, extra?: any) {
   try {
     const cc = String(customerCode || '').trim();
@@ -667,6 +748,9 @@ async function __mirrorAdminMsgToMessengers(customerCode: string, text: string, 
         const __curU = Number(await AsyncStorage.getItem(__uk) || 0) || 0;
         await AsyncStorage.setItem(__uk, String(__curU + 1));
       } catch {}
+    }
+    if (extra && (extra as any).from === 'customer') {
+      try { __playMessengerSound(); } catch {}
     }
     await AsyncStorage.setItem(key, JSON.stringify(list));
   } catch (e: any) { console.log('[MIRROR_ERR]', e && e.message); }
@@ -1034,6 +1118,27 @@ async function handle(t: string, id: string, text: string, msgId: string, replyT
         if (__adm && id === __adm) {
           const __pay = parsePaymentForm(text);
           let __amount = __pay.amount || '';
+          // [AMOUNT_FALLBACK] اگر مبلغ در متن نبود — از K_PAYMENTS آخرین واریزی مشتری بخوان
+          if (!__amount) {
+            try {
+              const __mapRaw3 = await AsyncStorage.getItem('@mizan_admin_msg_map');
+              const __map3 = __mapRaw3 ? JSON.parse(__mapRaw3) : {};
+              const __cc3 = String(__map3?.[replyTo] || '');
+              if (__cc3) {
+                const __pRaw3 = await AsyncStorage.getItem(K_PAYMENTS);
+                const __pAll3 = __pRaw3 ? JSON.parse(__pRaw3) : [];
+                if (Array.isArray(__pAll3)) {
+                  for (let __i3 = __pAll3.length - 1; __i3 >= 0; __i3--) {
+                    if (String(__pAll3[__i3]?.chatId || '') === __cc3) {
+                      __amount = String(__pAll3[__i3]?.amount || '');
+                      console.log('[AMOUNT_FALLBACK] از K_PAYMENTS:', __amount);
+                      break;
+                    }
+                  }
+                }
+              }
+            } catch (e: any) { console.log('[AMOUNT_FALLBACK_ERR]', e && e.message); }
+          }
           if (!__amount) {
             const __latin = toLatin(String(text || ''));
             const __matches = __latin.match(/\b\d{4,10}\b/g) || [];
@@ -1499,6 +1604,12 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
 
           console.log('[BOT_IN]', chatId.substring(0, 10), msgId, JSON.stringify(txt.substring(0, 40)));
         try {
+          if (!String(txt || '').trim()) {
+            const __keys = Object.keys(inner || {});
+            console.log('[BOT_IN_RAW_INNER]', JSON.stringify({ keys: __keys, inner: inner }).slice(0, 1200));
+          }
+        } catch {}
+        try {
           if (!txt || txt.length === 0) {
             console.log('[BOT_IN_MEDIA]', JSON.stringify(inner).slice(0, 600));
           }
@@ -1519,6 +1630,41 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
             const __unreadN = Number(__unreadRaw || 0) || 0;
             await AsyncStorage.setItem(__unreadKey, String(__unreadN + 1));
           } catch (e: any) { console.log('[CHAT_SAVE_ERR]', e && e.message); }
+          // [CHAT_MEDIA_COMPLETE] دریافت media از مشتری + ذخیره replyTo
+          try {
+            const __chatKey2 = K_CHAT_RUBIKA(chatId);
+            const __chatRaw2 = await AsyncStorage.getItem(__chatKey2);
+            const __chatList2 = __chatRaw2 ? JSON.parse(__chatRaw2) : [];
+            if (Array.isArray(__chatList2) && __chatList2.length > 0) {
+              const __lastMsg = __chatList2[__chatList2.length - 1];
+              // replyTo — اگر مشتری روی پیام قبلی ریپلای کرده
+              if (replyTo) __lastMsg.replyTo = String(replyTo);
+              // media — اگر پیام file دارد
+              try {
+                const __innerAny: any = inner as any;
+                const __fileObj = __innerAny?.file || __innerAny?.new_message?.file || null;
+                if (__fileObj && __fileObj.id) {
+                  const __fid = String(__fileObj.id);
+                  const __ftype = String(__fileObj.type || __fileObj.file_type || 'File');
+                  __lastMsg.fileId = __fid;
+                  __lastMsg.fileType = __ftype;
+                  __lastMsg.hasMedia = true;
+                  // دانلود فایل → dataUri
+                  try {
+                    const { rubikaDownloadFile } = await import('./lib.assistant.rubika');
+                    const __dl = await rubikaDownloadFile(token, __fid);
+                    if (__dl.ok && __dl.dataUri) {
+                      __lastMsg.mediaUri = __dl.dataUri;
+                      __lastMsg.mediaType = __ftype === 'Voice' ? 'voice' : (__ftype === 'Image' ? 'image' : 'file');
+                      console.log('[CHAT_MEDIA_DL]', { __fid, __ftype, len: __dl.dataUri.length });
+                    }
+                  } catch (e: any) { console.log('[CHAT_MEDIA_DL_ERR]', e && e.message); }
+                  console.log('[CHAT_MEDIA]', { __fid, __ftype });
+                }
+              } catch {}
+              await AsyncStorage.setItem(__chatKey2, JSON.stringify(__chatList2));
+            }
+          } catch (e: any) { console.log('[CHAT_MEDIA_COMPLETE_ERR]', e && e.message); }
           processed++;
         } catch (e: any) { console.log('[HANDLE_ERR]', e && e.message); }
       }

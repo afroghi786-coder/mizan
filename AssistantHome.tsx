@@ -86,6 +86,56 @@ if (typeof globalThis !== 'undefined') {
 }
 
 export default function AssistantHome({ showToast, InvoiceHost }: any) {
+  const [__netOnline, setNetOnline] = React.useState(true);
+  React.useEffect(() => {
+    const t = setInterval(() => {
+      try {
+        const st = (globalThis as any).__mizanNetState;
+        if (st) setNetOnline(!!st.online);
+      } catch {}
+    }, 2000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Outbox retry — پیام‌هایی که در زمان قطعی ارسال نشدند
+  React.useEffect(() => {
+    const t = setInterval(async () => {
+      try {
+        const __obRaw = await AsyncStorage.getItem('@mizan_outbox_rubika');
+        const __ob = __obRaw ? JSON.parse(__obRaw) : [];
+        if (!Array.isArray(__ob) || __ob.length === 0) return;
+        const st = (globalThis as any).__mizanNetState;
+        if (st && !st.online) return;
+        const { getBotConfig } = await import('./lib.assistant');
+        const cfg = await getBotConfig();
+        const token = String(cfg?.rubika_token || '').trim();
+        if (!token) return;
+        const { rubikaSendMessage } = await import('./lib.assistant.rubika');
+        const remaining: any[] = [];
+        for (const item of __ob) {
+          try {
+            const r = await rubikaSendMessage(token, item.chatId, item.text);
+            if (r && r.ok) {
+              const chatKey = '@mizan_chat_rubika_' + item.customerCode;
+              try {
+                const chatRaw = await AsyncStorage.getItem(chatKey);
+                const chatList = chatRaw ? JSON.parse(chatRaw) : [];
+                chatList.push({ from: 'admin', text: item.text, msgId: r.message_id || '', ts: Date.now(), ...(item.replyTarget ? { replyTo: item.replyTarget } : {}) });
+                await AsyncStorage.setItem(chatKey, JSON.stringify(chatList));
+              } catch {}
+            } else {
+              remaining.push(item);
+            }
+          } catch { remaining.push(item); }
+        }
+        if (remaining.length !== __ob.length) {
+          await AsyncStorage.setItem('@mizan_outbox_rubika', JSON.stringify(remaining));
+        }
+      } catch {}
+    }, 5000);
+    return () => clearInterval(t);
+  }, []);
+
 
   // [SALES_UNIFIED] راه‌اندازی هم‌زمان و مستقیم ربات فروش برای پیام‌رسان‌های فعال
   useEffect(() => {
@@ -639,6 +689,10 @@ console.log('[SALES_UNIFIED] started', { hasRubika, hasTelegram });
                 <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 12 }}>← بازگشت</Text>
               </TouchableOpacity>
               <Text style={{ flex: 1, textAlign: 'center', color: '#111', fontWeight: 'bold', fontSize: 13, paddingVertical: 8 }}>📨 پیام‌رسان‌ها</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: __netOnline ? '#dcfce7' : '#fee2e2' }}>
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: __netOnline ? '#16a34a' : '#dc2626', marginRight: 4 }} />
+                <Text style={{ color: __netOnline ? '#166534' : '#991b1b', fontSize: 10, fontWeight: 'bold' }}>{__netOnline ? 'متصل' : 'قطع'}</Text>
+              </View>
             </View>
             <View style={{ flexDirection: 'row-reverse', gap: 6, padding: 8, backgroundColor: '#f0f2f5' }}>
               <TouchableOpacity onPress={() => setMessenger('rubika')} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6, backgroundColor: messenger === 'rubika' ? '#0ea5e9' : '#e2e8f0' }}>
@@ -1264,6 +1318,9 @@ function RubikaChatView({ showToast, onClose }: any) {
   const [replyTarget, setReplyTarget] = React.useState<any>(null);
   const [lastReadIndex, setLastReadIndex] = React.useState<number>(0);
   const messagesScrollRef = React.useRef<any>(null);
+  const [__visibleCount, set__VisibleCount] = React.useState<number>(30);
+  const __sendingRef = React.useRef<boolean>(false);
+  const __isAtBottomRef = React.useRef<boolean>(true);
 
   // بارگذاری مخاطبین
   React.useEffect(() => {
@@ -1305,25 +1362,44 @@ function RubikaChatView({ showToast, onClose }: any) {
 
   // Real-time polling
   React.useEffect(() => {
-    if (!selectedChat) return;
     const __timer = setInterval(async () => {
       try {
-        const __raw = await AsyncStorage.getItem('@mizan_chat_rubika_' + selectedChat.chatId);
-        const __list = __raw ? JSON.parse(__raw) : [];
-        if (Array.isArray(__list)) {
-          setMessages((prev: any[]) => { if (__list.length > prev.length) { try { __playNotifSound(); } catch {} } return __list.length > prev.length ? __list : prev; });
+        const __invRaw = await AsyncStorage.getItem('@mizan_assistant_invoices');
+        const __invList = __invRaw ? JSON.parse(__invRaw) : [];
+        if (Array.isArray(__invList) && __invList.length > 0) {
+          const __map: Record<string, any> = {};
+          for (const __inv of __invList) {
+            const __cc = String(__inv.customer_code || '');
+            if (!__cc) continue;
+            if (!__map[__cc]) __map[__cc] = { chatId: __cc, name: __inv.customer_name || __inv.name || 'مشتری', lastMessage: '', lastTime: '', unread: 0 };
+            try {
+              const __uRaw = await AsyncStorage.getItem('@mizan_unread_rubika_' + __cc);
+              __map[__cc].unread = Number(__uRaw || 0) || 0;
+              const __cRaw = await AsyncStorage.getItem('@mizan_chat_rubika_' + __cc);
+              const __cList = __cRaw ? JSON.parse(__cRaw) : [];
+              if (Array.isArray(__cList) && __cList.length > 0) {
+                const __last = __cList[__cList.length - 1];
+                __map[__cc].lastMessage = String(__last.text || '').substring(0, 40);
+                __map[__cc].lastTime = String(__last.ts || '');
+              }
+            } catch {}
+          }
+          setContacts(Object.values(__map));
+        }
+        if (selectedChat) {
+          const __cRaw2 = await AsyncStorage.getItem('@mizan_chat_rubika_' + selectedChat.chatId);
+          const __cList2 = __cRaw2 ? JSON.parse(__cRaw2) : [];
+          if (Array.isArray(__cList2)) {
+            setMessages((prev: any[]) => (__cList2.length > prev.length ? __cList2 : prev));
+          }
         }
       } catch {}
-    }, 2500);
+    }, 2000);
     return () => clearInterval(__timer);
   }, [selectedChat]);
 
   // Auto-scroll
-  React.useEffect(() => {
-    if (messagesScrollRef.current) {
-      try { messagesScrollRef.current.scrollToEnd?.({ animated: true }); } catch {}
-    }
-  }, [messages.length]);
+  // [AUTO_SCROLL] — onContentSizeChange
 
   // Mark as read
   React.useEffect(() => {
@@ -1355,6 +1431,10 @@ function RubikaChatView({ showToast, onClose }: any) {
   };
 
   const sendMessage = async () => {
+    if (__sendingRef.current) return;
+    if (!text.trim() || !selectedChat) return;
+    __sendingRef.current = true;
+    setTimeout(() => { __sendingRef.current = false; }, 500);
     if (!text.trim() || !selectedChat) return;
     try {
       let __isConf = false;
@@ -1390,7 +1470,16 @@ function RubikaChatView({ showToast, onClose }: any) {
         setText('');
         setReplyTarget(null);
       } else {
-        showToast?.(r.error || 'خطا در ارسال', true);
+        try {
+          const __obRaw = await AsyncStorage.getItem('@mizan_outbox_rubika');
+          const __ob = __obRaw ? JSON.parse(__obRaw) : [];
+          if (Array.isArray(__ob)) {
+            __ob.push({ chatId: __realChatId, text, customerCode: selectedChat.chatId, ts: Date.now(), replyTarget });
+            await AsyncStorage.setItem('@mizan_outbox_rubika', JSON.stringify(__ob));
+            console.log('[OUTBOX_SAVED]', selectedChat.chatId, String(text).substring(0, 30));
+          }
+        } catch (e: any) { console.log('[OUTBOX_ERR]', e && e.message); }
+        showToast?.('در صف ارسال قرار گرفت — با وصل شدن اینترنت ارسال می‌شود', false);
       }
     } catch (e: any) { showToast?.(e?.message || 'خطا', true); }
   };
@@ -1404,6 +1493,46 @@ function RubikaChatView({ showToast, onClose }: any) {
       setMediaRecorder(rec);
       setRecording(true);
     } catch (e: any) { showToast?.('خطا در ضبط: ' + (e?.message || ''), true); }
+  };
+
+  // [AUDIO_CONVERT] تبدیل صدا به MP3 — ویندوز (ffmpeg.wasm) + گوشی (expo-av)
+  const __convertAudioToMp3 = async (audioUri: string): Promise<string> => {
+    try {
+      if (Platform.OS === 'web') {
+        // ویندوز (Electron): ffmpeg.wasm
+        const { createFFmpeg, fetchFile } = await import('@ffmpeg/ffmpeg');
+        const ffmpeg = createFFmpeg({ log: false });
+        if (!ffmpeg.isLoaded()) await ffmpeg.load();
+        ffmpeg.FS('writeFile', 'in.webm', await fetchFile(audioUri));
+        await ffmpeg.run('-i', 'in.webm', '-vn', '-ar', '44100', '-ac', '1', '-b:a', '64k', 'out.mp3');
+        const data = ffmpeg.FS('readFile', 'out.mp3');
+        const blob = new Blob([data.buffer], { type: 'audio/mp3' });
+        return URL.createObjectURL(blob);
+      } else {
+        // گوشی: expo-av — تلاش برای ضبط MP3 مستقیم
+        try {
+          const { Audio } = await import('expo-av');
+          const { uri: mp3Uri } = await Audio.Sound.createAsync({ uri: audioUri });
+          // اگر فایل اصلی m4a است — باید تبدیل شود — اما expo-av نمی‌تواند مستقیماً تبدیل کند
+          // راه‌حل: استفاده از ffmpeg-expo (اگر نصب باشد)
+          try {
+            const ffmpegExpo = await import('ffmpeg-expo');
+            const outPath = audioUri.replace(/\.(m4a|webm|caf)$/i, '_converted.mp3');
+            await ffmpegExpo.execute(['-i', audioUri, '-vn', '-ar', '44100', '-ac', '1', '-b:a', '64k', outPath]);
+            return outPath;
+          } catch {
+            console.log('[AUDIO_CONVERT] ffmpeg-expo unavailable — returning original');
+            return audioUri;
+          }
+        } catch (e: any) {
+          console.log('[AUDIO_CONVERT_MOBILE_ERR]', e && e.message);
+          return audioUri;
+        }
+      }
+    } catch (e: any) {
+      console.log('[AUDIO_CONVERT_ERR]', e && e.message);
+      return audioUri;
+    }
   };
 
   const stopRecording = async () => {
@@ -1423,6 +1552,7 @@ function RubikaChatView({ showToast, onClose }: any) {
         const cfg = await getBotConfig();
         const token = String(cfg?.rubika_token || '').trim();
         if (!token) { showToast?.('توکن ربات تنظیم نشده', true); return; }
+        const __mp3Uri = await __convertAudioToMp3(uri);
         const { rubikaSendVoice } = await import('./lib.assistant.rubika');
         if (typeof rubikaSendVoice !== 'function') { showToast?.('ارسال ویس در این نسخه فعال نیست', true); return; }
         const r = await rubikaSendVoice(token, __realChatId, uri);
@@ -1516,12 +1646,37 @@ function RubikaChatView({ showToast, onClose }: any) {
               </View>
               <Text style={{ color: '#111', fontWeight: 'bold', fontSize: 13 }}>{selectedChat.name}</Text>
             </View>
-            <ScrollView ref={messagesScrollRef} style={{ flex: 1, padding: 10 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
+            <ScrollView
+          ref={messagesScrollRef}
+          style={{ flex: 1, padding: 10 }}
+          nestedScrollEnabled={true}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={() => {
+            try {
+              if (__isAtBottomRef.current && messagesScrollRef.current) {
+                messagesScrollRef.current.scrollToEnd?.({ animated: true });
+              }
+            } catch {}
+          }}
+          onScroll={(e: any) => {
+            try {
+              const ne = e.nativeEvent;
+              const dist = (ne.contentSize?.height || 0) - ((ne.layoutMeasurement?.height || 0) + (ne.contentOffset?.y || 0));
+              __isAtBottomRef.current = dist < 100;
+              if ((ne.contentOffset?.y || 0) < 50 && messages.length > __visibleCount) {
+                set__VisibleCount(__visibleCount + 30);
+              }
+            } catch {}
+          }}
+          scrollEventThrottle={100}
+        >
               {(() => {
                 let __lastDate = '';
                 const __out: any[] = [];
-                messages.forEach((m: any, i: number) => {
-    if (i === lastReadIndex && lastReadIndex > 0 && lastReadIndex < messages.length) {
+                const __sliced = messages.slice(-__visibleCount);
+              __sliced.forEach((m: any, i: number) => {
+                const __absIdx = Math.max(0, messages.length - __visibleCount) + i;
+    if (__absIdx === lastReadIndex && lastReadIndex > 0 && lastReadIndex < messages.length) {
       __out.push(
         <View key={'unread-' + i} onLayout={(e) => { try { (globalThis as any).__unreadDivY = e.nativeEvent.layout.y; } catch {} }} style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
           <View style={{ flex: 1, height: 1, backgroundColor: '#cbd5e1' }} />
@@ -1557,6 +1712,7 @@ function RubikaChatView({ showToast, onClose }: any) {
                           <Text style={{ color: '#64748b', fontSize: 8, textAlign: 'center', marginTop: 2 }}>🔍 برای بزرگ‌نمایی کلیک کنید</Text>
                         </TouchableOpacity>
                       ) : null}
+                    {__renderMedia(m)}
                       {m.text ? <Text style={{ color: '#111', fontSize: 14 }}>{m.text}</Text> : null}
                       <Text style={{ color: '#64748b', fontSize: 9, textAlign: 'left', marginTop: 3 }}>{__tl}</Text>
                     </TouchableOpacity>
@@ -1621,3 +1777,90 @@ function RubikaChatView({ showToast, onClose }: any) {
     </>
   );
 }
+// [MEDIA_RENDER] نمایش media (تصویر/ویس) در چت
+function __renderMedia(m: any) {
+  try {
+    if (!m || !m.hasMedia || !m.mediaUri) return null;
+    if (m.mediaType === 'voice') {
+      return (
+        <View style={{ marginTop: 4, flexDirection: 'row-reverse', alignItems: 'center' }}>
+          <Ionicons name="mic" size={16} color="#0ea5e9" />
+          <Text style={{ color: '#0ea5e9', fontSize: 10, marginRight: 4 }}>ویس</Text>
+        </View>
+      );
+    }
+    if (m.mediaType === 'image') {
+      return (
+        <Image source={{ uri: m.mediaUri }} style={{ width: 160, height: 120, borderRadius: 6, marginTop: 4 }} resizeMode="cover" />
+      );
+    }
+    return null;
+  } catch { return null; }
+}
+// [BG_NOTIFICATION] اعلان پس‌زمینه — Notification API — در هر تب و پس‌زمینه
+  const __playBackgroundNotification = (title: string, body: string) => {
+    try {
+      // ۱) Notification API — در پس‌زمینه هم کار می‌کند [citation:6]
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'granted') {
+          try {
+            new Notification(title, { body, silent: false });
+            console.log('[BG_NOTIF] Notification API — sent');
+          } catch (e: any) { console.log('[BG_NOTIF_ERR]', e && e.message); }
+        } else if (Notification.permission !== 'denied') {
+          Notification.requestPermission().then((perm) => {
+            if (perm === 'granted') {
+              try { new Notification(title, { body, silent: false }); } catch {}
+            }
+          });
+        }
+      }
+      // ۲) Web Audio API — fallback — با AudioContext از قبل unlocked [citation:4]
+      try {
+        const g: any = globalThis as any;
+        if (g.__mizanAudioCtx && g.__mizanAudioCtx.state === 'running') {
+          const ctx = g.__mizanAudioCtx;
+          const now = ctx.currentTime;
+          const __tone = (freq: number, start: number, dur: number) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(0.2, start + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + dur);
+          };
+          __tone(1047, now, 0.14);
+          __tone(1319, now + 0.14, 0.18);
+        }
+      } catch {}
+    } catch (e: any) { console.log('[BG_NOTIF_ERR]', e && e.message); }
+  };
+
+  // [AUDIO_UNLOCK] — unlock AudioContext در اولین تعامل کاربر [citation:4]
+  if (typeof window !== 'undefined') {
+    const __unlockAudio = () => {
+      try {
+        const g: any = globalThis as any;
+        if (!g.__mizanAudioCtx) {
+          const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+          if (AC) {
+            g.__mizanAudioCtx = new AC();
+            console.log('[AUDIO_UNLOCK] AudioContext created');
+          }
+        }
+        if (g.__mizanAudioCtx && g.__mizanAudioCtx.state === 'suspended') {
+          g.__mizanAudioCtx.resume();
+        }
+        document.removeEventListener('click', __unlockAudio);
+        document.removeEventListener('touchstart', __unlockAudio);
+      } catch {}
+    };
+    document.addEventListener('click', __unlockAudio);
+    document.addEventListener('touchstart', __unlockAudio);
+  }
+  

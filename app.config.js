@@ -8,5 +8,9 @@ module.exports = ({ config }) => {
       ...config.android,
       package: isAdminBuild ? 'com.mezan786.mizanadmin' : config.android?.package,
     },
+    plugins: [
+      ...(config.plugins || []),
+      "ffmpeg-expo"
+    ],
   };
 };

@@ -197,6 +197,16 @@ export async function rubikaSendVoice(token: string, chatId: string, voiceUri: s
       blob = await resp.blob();
     } catch (e: any) { console.log('[SENDVOICE_BLOB_ERR]', e && e.message); }
     if (!blob) return { ok: false, error: 'خواندن فایل ویس ناموفق' };
+    // [MP3_CHECK] بررسی MP3 header — اگر webm بود، خطا
+    try {
+      const __buf = await blob.arrayBuffer();
+      const __u8 = new Uint8Array(__buf);
+      const __isMp3 = (__u8[0] === 0xFF && (__u8[1] & 0xE0) === 0xE0) || (__u8[0] === 0x49 && __u8[1] === 0x44 && __u8[2] === 0x33);
+      if (!__isMp3) {
+        return { ok: false, error: 'فایل صوتی MP3 واقعی نیست — webm است. باید تبدیل شود.' };
+      }
+      console.log('[MP3_CHECK] OK — header معتبر');
+    } catch (e: any) { console.log('[MP3_CHECK_ERR]', e && e.message); }
     form.append('file', blob, 'voice.mp3');
     const upRes = await fetch(uploadUrl, { method: 'POST', body: form });
     const upTxt = await upRes.text();
@@ -219,6 +229,56 @@ export async function rubikaSendVoice(token: string, chatId: string, voiceUri: s
     return { ok: true, message_id: msgId };
   } catch (e: any) {
     return { ok: false, error: e?.message || 'خطا در ارسال ویس' };
+  }
+}
+
+// [GET_FILE] دریافت download_url از file_id — طبق مستندات رسمی
+export async function rubikaGetFile(token: string, fileId: string): Promise<{ ok: boolean; download_url?: string; error?: string }> {
+  const t = String(token || '').trim();
+  if (!t) return { ok: false, error: 'توکن وارد نشده است' };
+  if (!fileId) return { ok: false, error: 'file_id وارد نشده است' };
+  try {
+    const res = await fetch(RUBIKA_BASE + '/' + t + '/getFile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_id: fileId }),
+    });
+    const txt = await res.text();
+    let data: any = null;
+    try { data = JSON.parse(txt); } catch {}
+    const url = data?.data?.download_url || data?.download_url || data?.result?.download_url || '';
+    if (!url) return { ok: false, error: 'download_url دریافت نشد', raw: txt.slice(0, 400) };
+    return { ok: true, download_url: url };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'خطا در getFile' };
+  }
+}
+
+// [DOWNLOAD_FILE] دانلود فایل از download_url → dataUri
+export async function rubikaDownloadFile(token: string, fileId: string): Promise<{ ok: boolean; dataUri?: string; error?: string }> {
+  const t = String(token || '').trim();
+  if (!t) return { ok: false, error: 'توکن وارد نشده است' };
+  if (!fileId) return { ok: false, error: 'file_id وارد نشده است' };
+  try {
+    // طبق مستندات: download_file مستقیم با file_id
+    const res = await fetch(RUBIKA_BASE + '/' + t + '/downloadFile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_id: fileId }),
+    });
+    if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };
+    const blob = await res.blob();
+    const reader = new FileReader();
+    return await new Promise((resolve) => {
+      reader.onloadend = () => {
+        const dataUri = String(reader.result || '');
+        resolve({ ok: true, dataUri });
+      };
+      reader.onerror = () => resolve({ ok: false, error: 'FileReader error' });
+      reader.readAsDataURL(blob);
+    });
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'خطا در دانلود فایل' };
   }
 }
 

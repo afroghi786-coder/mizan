@@ -1475,7 +1475,7 @@ export async function prepareOffline(): Promise<boolean> {
 // ═══════════════════════════════════════════
 //  شماره فاکتور و کد مشتری آفلاین
 // ═══════════════════════════════════════════
-export async function generateInvoiceNumber(): Promise<string> {
+export async function generateInvoiceNumber(withBotPrefix: boolean = false): Promise<string> {
   try {
     const d = new Date();
     // خواندن تقویم از getCalType در lib.ts
@@ -1552,11 +1552,11 @@ export async function generateInvoiceNumber(): Promise<string> {
         if (n > maxN) maxN = n;
       }
     }
-    return 'BOT' + ds + '_' + String(maxN + 1).padStart(4, '0');
+    return (withBotPrefix ? 'BOT' : '') + ds + '_' + String(maxN + 1).padStart(4, '0');
   } catch {
     const d = new Date();
     const ds = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
-    return 'BOT' + ds + '_1001';
+    return (withBotPrefix ? 'BOT' : '') + ds + '_1001';
   }
 }
 

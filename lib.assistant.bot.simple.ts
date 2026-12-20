@@ -57,7 +57,7 @@ const __mizanNetState = (() => {
 })();
 
 async function api(token: string, method: string, body: any): Promise<{ ok: boolean; status?: string; data?: any }> {
-  const __timeoutMs = (method === 'getUpdates' ? 45000 : 20000);
+  const __timeoutMs = (method === 'getUpdates' ? 20000 : 15000); // [GETUPDATES_TIMEOUT_LOW]
   const __r: any = await Promise.race([
     __apiImpl(token, method, body),
     new Promise<any>((res) => setTimeout(() => res({ ok: false, status: 'TIMEOUT' }), __timeoutMs)),
@@ -1575,7 +1575,7 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
       const r = await api(token, 'getUpdates', body);
       if (!r.ok) {
         _errCount++;
-        _delay = r.status === 'TOO_REQUESTS' ? 8000 : Math.min(15000, 2000 * Math.pow(2, Math.min(_errCount, 4)));
+        _delay = r.status === 'TOO_REQUESTS' ? 8000 : (r.status === 'TIMEOUT' ? 2000 : /* [TIMEOUT_RETRY] */ Math.min(15000, 2000 * Math.pow(2, Math.min(_errCount, 4))));
         if (r.status !== 'NET') console.log('[BOT_ERR] getUpdates', r.status);
         break;
       }
@@ -1589,18 +1589,228 @@ export async function processRubikaUpdatesSimple(tokenIn: string): Promise<{ ok:
       for (const u of ups) {
         try {
           const inner = u.message || u.new_message || u;
+          const msg = inner; // [SAFE_FIX] جلوگیری از خطای msg is not defined
           const msgId = String(inner.message_id || u.message_id || inner.id || '');
           const chatId = String(u.chat_id || inner.chat_id || '');
           const replyTo = String(inner.reply_to_message_id || u.reply_to_message_id || '');
           if (!chatId || chatId.charAt(0) === 'c') continue;
 
           let txt = normText(inner.text || inner.caption || u.text || u.caption || '');
-
-          if (!txt) {
-            const bid = String((u.aux_data && u.aux_data.button_id) || (inner.aux_data && inner.aux_data.button_id) || u.button_id || '');
-            if (bid) { await loadKeys(); txt = normText(_keyLabels.get(bid) || ''); }
+          // [MEDIA_POLL_HANDLER] پردازش مدیا — حتی اگر متن خالی بود (قبل از skip)
+          if (!String(txt || '').trim()) {
+            try {
+              const __innerAny: any = inner;
+              const __fileObj = __innerAny?.file || __innerAny?.new_message?.file || null;
+              if (__fileObj && (__fileObj.file_id || __fileObj.id)) {
+                const __fid = String(__fileObj.file_id || __fileObj.id);
+                const __fname = String(__fileObj.file_name || __fileObj.name || '').toLowerCase();
+                let __ftype = 'File';
+                if (/\.(ogg|mp3|m4a|wav|opus|aac)$/.test(__fname)) __ftype = 'Voice';
+                else if (/\.(jpg|jpeg|png|gif|webp|bmp)$/.test(__fname)) __ftype = 'Image';
+                console.log('[MEDIA_POLL]', { __fid, __fname, __ftype, msgId });
+                try {
+                  const __key = K_CHAT_RUBIKA(chatId);
+                  const __raw = await AsyncStorage.getItem(__key);
+                  const __list = __raw ? JSON.parse(__raw) : [];
+                  const __exists = Array.isArray(__list) && __list.some((x: any) => String(x.msgId || '') === String(msgId));
+                  if (!__exists) {
+                    const { rubikaDownloadFile } = await import('./lib.assistant.rubika');
+                    const __dl = await rubikaDownloadFile(token, __fid);
+                    if (__dl && __dl.ok && __dl.dataUri) {
+                      __list.push({
+                        from: 'customer', text: '', msgId, ts: Date.now(),
+                        hasMedia: true, fileId: __fid, fileType: __ftype,
+                        mediaUri: __dl.dataUri, mediaType: __ftype === 'Voice' ? 'voice' : 'image',
+                      });
+                      await AsyncStorage.setItem(__key, JSON.stringify(__list));
+                      const __uk = K_UNREAD_RUBIKA(chatId);
+                      const __u = Number(await AsyncStorage.getItem(__uk) || 0) || 0;
+                      await AsyncStorage.setItem(__uk, String(__u + 1));
+                      console.log('[MEDIA_POLL_SAVED]', { __fid, __ftype, len: __dl.dataUri.length });
+                    } else {
+                      console.log('[MEDIA_POLL_DL_FAIL]', __dl);
+                    }
+                  } else {
+                    console.log('[MEDIA_POLL_DUP]', msgId);
+                  }
+                } catch (e: any) { console.log('[MEDIA_POLL_DL_ERR]', e && e.message); }
+              }
+            } catch (e: any) { console.log('[MEDIA_POLL_ERR]', e && e.message); }
           }
-          if (!txt) continue;
+
+if (!txt) {
+  // [MEDIA_BYPASS_FINAL] بررسی وجود مدیا قبل از رد کردن پیام
+  const hasMedia = inner.photo || inner.voice || inner.document || inner.audio || inner.file || (inner.new_message && inner.new_message.file);
+  if (hasMedia) {
+    const mediaKeys = Object.keys(inner).filter(k => ['photo','voice','document','audio','file','new_message'].includes(k));
+    console.log('[BOT_IN_MEDIA_CATCH]', chatId.substring(0, 10), msgId, 'Types:', mediaKeys.join(','), 'Preview:', JSON.stringify(inner).substring(0, 400));
+
+          // [DIRECT_MEDIA_DL] دانلود فوری مدیا — در نقطه‌ای که مطمئنیم اجرا می‌شود
+          try {
+            const __f = inner.file || (inner.new_message && inner.new_message.file) || null;
+            if (__f && (__f.file_id || __f.id)) {
+              const __fid = String(__f.file_id || __f.id);
+              const __fname = String(__f.file_name || __f.name || '').toLowerCase();
+              let __ftype = 'File';
+              if (/\.(ogg|mp3|m4a|wav|opus|aac)$/.test(__fname) || __fname.includes('voice')) __ftype = 'Voice';
+              else if (/\.(jpg|jpeg|png|gif|webp|bmp)$/.test(__fname)) __ftype = 'Image';
+              console.log('[DIRECT_MEDIA_DL_START]', { __fid, __fname, __ftype });
+              try {
+                const { rubikaDownloadFile } = await import('./lib.assistant.rubika');
+                const __dl = await rubikaDownloadFile(token, __fid);
+                if (__dl && __dl.ok && __dl.dataUri) {
+                  console.log('[DIRECT_MEDIA_DL_OK]', { __fid, len: __dl.dataUri.length });
+                  const __key = '@mizan_chat_rubika_' + chatId;
+                  const __raw = await AsyncStorage.getItem(__key);
+                  const __list = __raw ? JSON.parse(__raw) : [];
+                  const __exists = Array.isArray(__list) && __list.some((x) => String(x.msgId || '') === String(msgId));
+                  if (!__exists) {
+                    __list.push({
+                      from: 'customer', text: '', msgId, ts: Date.now(),
+                      hasMedia: true, fileId: __fid, fileType: __ftype,
+                      mediaUri: __dl.dataUri, mediaType: __ftype === 'Voice' ? 'voice' : 'image',
+                    });
+                    await AsyncStorage.setItem(__key, JSON.stringify(__list));
+                    console.log('[DIRECT_MEDIA_SAVED]', { __fid, __ftype });
+                    // افزایش unread
+                    try {
+                      const __uk = '@mizan_unread_rubika_' + chatId;
+                      const __u = Number(await AsyncStorage.getItem(__uk) || 0) || 0;
+                      await AsyncStorage.setItem(__uk, String(__u + 1));
+                    } catch {}
+                  } else {
+                    console.log('[DIRECT_MEDIA_DUP]', msgId);
+                  }
+                } else {
+                  console.log('[DIRECT_MEDIA_DL_FAIL]', JSON.stringify(__dl).substring(0, 200));
+                }
+              } catch (e) { console.log('[DIRECT_MEDIA_DL_ERR]', e && e.message); }
+            }
+          } catch (e) { console.log('[DIRECT_MEDIA_ERR]', e && e.message); }
+    // [MEDIA_DOWNLOAD_REAL] دانلود و نمایش واقعی فایل
+const fileId = inner.file?.file_id || inner.photo?.[0]?.file_id || inner.voice?.file_id || '';
+const fileName = inner.file?.file_name || inner.voice?.file_name || 'media_file';
+const isVoice = fileName.toLowerCase().includes('voice') || fileName.endsWith('.ogg') || fileName.endsWith('.mp3');
+
+if (fileId) {
+  console.log('[MEDIA_DL_START]', { fileId, fileName, isVoice });
+  try {
+    const { rubikaDownloadFile } = await import('./lib.assistant.rubika');
+    const dlResult = await rubikaDownloadFile(token, fileId);
+    
+    if (dlResult.ok && dlResult.dataUri) {
+      console.log('[MEDIA_DL_OK]', { fileId, size: dlResult.dataUri.length });
+      console.log('[MEDIA_DL_DETAIL]', { 
+        fileId, 
+        dataUriLength: dlResult.dataUri.length, 
+        dataUriPreview: dlResult.dataUri.substring(0, 100),
+        startsWithData: dlResult.dataUri.startsWith('data:')
+      });
+      
+      // ذخیره در پیام‌های مسنجر
+      const customerCode = chatId; // یا از نقشه customer_chat_map
+      const chatKey = '@mizan_chat_rubika_' + customerCode;
+      const raw = await AsyncStorage.getItem(chatKey);
+      let chatList = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(chatList)) chatList = [];
+      
+      chatList.push({
+        from: 'customer',
+        text: isVoice ? '🎤 پیام صوتی' : '🖼️ تصویر',
+        msgId: msgId,
+        ts: Date.now(),
+        mediaUri: dlResult.dataUri,
+        mediaType: isVoice ? 'voice' : 'image',
+        fileName: fileName
+      });
+      
+      if (chatList.length > 200) chatList.splice(0, chatList.length - 200);
+      await AsyncStorage.setItem(chatKey, JSON.stringify(chatList));
+      
+      // افزایش شمارنده پیام‌های خوانده‌نشده
+      const unreadKey = '@mizan_unread_rubika_' + customerCode;
+      const unreadCount = Number(await AsyncStorage.getItem(unreadKey) || 0) + 1;
+      await AsyncStorage.setItem(unreadKey, String(unreadCount));
+      
+      // پخش صدای نوتیفیکیشن
+      try {
+        const { __playBackgroundNotification } = await import('./AssistantHome');
+        __playBackgroundNotification('پیام جدید', isVoice ? 'پیام صوتی از مشتری' : 'تصویر از مشتری');
+      } catch {}
+      
+      txt = isVoice ? '🎤 پیام صوتی' : '🖼️ تصویر'; // نمایش در لاگ
+    } else {
+      console.log('[MEDIA_DL_FAIL]', { fileId, error: dlResult.error });
+      txt = '⚠️ خطا در دانلود فایل';
+    }
+  } catch (e) {
+    console.log('[MEDIA_DL_ERR]', e && e.message);
+    txt = '⚠️ خطا در پردازش فایل';
+  }
+} else {
+  txt = '⚠️ فایل بدون شناسه';
+}
+  } else {
+    const bid = String((u.aux_data && u.aux_data.button_id) || (inner.aux_data && inner.aux_data.button_id) || u.button_id || '');
+            if (bid) { await loadKeys(); txt = normText(_keyLabels.get(bid) || ''); // اگر مدیا نبود، همان کار قبلی (مثلاً continue) را انجام بده
+  }
+}
+          }
+          if (!txt) {
+    const hasMedia = i.photo || i.voice || i.file || i.document || i.audio || i.new_message?.file;
+    if (hasMedia) {
+        console.log('[BOT_IN_MEDIA_CATCH_ALT]', r.substring(0, 10), o, 'Detected media without text');
+        // [MEDIA_REAL_DOWNLOAD] شروع دانلود و ذخیره واقعی فایل
+const fileId = inner.file?.file_id || inner.photo?.[0]?.file_id || inner.voice?.file_id || '';
+const fileName = inner.file?.file_name || inner.voice?.file_name || 'media_file';
+const isVoice = fileName.toLowerCase().includes('voice') || fileName.endsWith('.ogg') || fileName.endsWith('.mp3') || fileName.endsWith('.opus');
+
+if (fileId) {
+  console.log('[MEDIA_DL_START]', { fileId, fileName, isVoice });
+  try {
+    const { rubikaDownloadFile } = await import('./lib.assistant.rubika');
+    const dlResult = await rubikaDownloadFile(token, fileId);
+    
+    if (dlResult && dlResult.ok && dlResult.dataUri) {
+      console.log('[MEDIA_DL_OK]', { fileId, size: dlResult.dataUri.length });
+      
+      const chatKey = '@mizan_chat_rubika_' + chatId;
+      const raw = await AsyncStorage.getItem(chatKey);
+      let chatList = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(chatList)) chatList = [];
+      
+      chatList.push({
+        from: 'customer',
+        text: isVoice ? '🎤 پیام صوتی' : '🖼️ تصویر',
+        msgId: msgId,
+        ts: Date.now(),
+        mediaUri: dlResult.dataUri,
+        mediaType: isVoice ? 'voice' : 'image',
+        fileName: fileName
+      });
+      
+      if (chatList.length > 200) chatList.splice(0, chatList.length - 200);
+      await AsyncStorage.setItem(chatKey, JSON.stringify(chatList));
+      
+      const unreadKey = '@mizan_unread_rubika_' + chatId;
+      const unreadCount = Number(await AsyncStorage.getItem(unreadKey) || 0) + 1;
+      await AsyncStorage.setItem(unreadKey, String(unreadCount));
+      
+      txt = isVoice ? '🎤 پیام صوتی' : '🖼️ تصویر';
+    } else {
+      console.log('[MEDIA_DL_FAIL]', { fileId, error: dlResult?.error });
+      txt = '⚠️ خطا در دانلود فایل';
+    }
+  } catch (e) {
+    console.log('[MEDIA_DL_ERR]', e && e.message);
+    txt = '⚠️ خطا در پردازش فایل';
+  }
+} else {
+  txt = '⚠️ فایل بدون شناسه';
+}} else {
+        continue;
+    }
+};
 
           // [MEDIA_DEBUG] بررسی وجود مدیا در پیام
 const hasMedia = msg.photo || msg.voice || msg.file || msg.document || msg.audio || msg.new_message?.file;
@@ -1650,9 +1860,16 @@ if (hasMedia) {
               try {
                 const __innerAny: any = inner as any;
                 const __fileObj = __innerAny?.file || __innerAny?.new_message?.file || null;
-                if (__fileObj && __fileObj.id) {
-                  const __fid = String(__fileObj.id);
-                  const __ftype = String(__fileObj.type || __fileObj.file_type || 'File');
+                if (__fileObj && (__fileObj.file_id || __fileObj.id)) {
+                  const __fid = String(__fileObj.file_id || __fileObj.id);
+                  let __ftype = String(__fileObj.type || __fileObj.file_type || '');
+                  // [MEDIA_TYPE_INFER] اگر type نبود — از پسوند فایل تشخیص بده
+                  if (!__ftype || __ftype === 'File') {
+                    const __fname = String(__fileObj.file_name || __fileObj.name || '').toLowerCase();
+                    if (/\.(ogg|mp3|m4a|wav|opus|aac)$/.test(__fname)) __ftype = 'Voice';
+                    else if (/\.(jpg|jpeg|png|gif|webp|bmp)$/.test(__fname)) __ftype = 'Image';
+                    else __ftype = 'File';
+                  }
                   __lastMsg.fileId = __fid;
                   __lastMsg.fileType = __ftype;
                   __lastMsg.hasMedia = true;
@@ -1661,7 +1878,7 @@ if (hasMedia) {
                     const { rubikaDownloadFile } = await import('./lib.assistant.rubika');
                     const __dl = await rubikaDownloadFile(token, __fid);
                     if (__dl.ok && __dl.dataUri) {
-                      __lastMsg.mediaUri = __dl.dataUri;
+                      __lastMsg.mediaUri = __dl.dataUri; // [MEDIA_URI_SAVE]
                       __lastMsg.mediaType = __ftype === 'Voice' ? 'voice' : (__ftype === 'Image' ? 'image' : 'file');
                       console.log('[CHAT_MEDIA_DL]', { __fid, __ftype, len: __dl.dataUri.length });
                     }

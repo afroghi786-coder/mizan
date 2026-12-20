@@ -255,27 +255,85 @@ export async function rubikaGetFile(token: string, fileId: string): Promise<{ ok
 }
 
 // [DOWNLOAD_FILE] دانلود فایل از download_url → dataUri
+// [CONVERT_TO_MP3] تبدیل وبم/اگ به MP3 — Web Audio API + lamejs (بدون ffmpeg.wasm)
+export async function rubikaConvertToMp3(blob: Blob): Promise<Blob> {
+  try {
+    try {
+      const head = await blob.slice(0, 4).text();
+      const isMp3 = (head.charCodeAt(0) === 0xFF && (head.charCodeAt(1) & 0xE0) === 0xE0) || head.startsWith('ID3');
+      if (isMp3) return blob;
+    } catch {}
+    const g: any = globalThis as any;
+    const AC = g.AudioContext || g.webkitAudioContext;
+    if (!AC) { console.log('[CONVERT_TO_MP3] AudioContext ندارد'); return blob; }
+    const audioCtx = new AC();
+    const arrayBuffer = await blob.arrayBuffer();
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    const sampleRate = audioBuffer.sampleRate;
+    const numChannels = audioBuffer.numberOfChannels;
+    const length = audioBuffer.length;
+    const channelData = new Float32Array(length);
+    for (let ch = 0; ch < numChannels; ch++) {
+      const chData = audioBuffer.getChannelData(ch);
+      for (let i = 0; i < length; i++) channelData[i] += chData[i] / numChannels;
+    }
+    const samples = new Int16Array(length);
+    for (let i = 0; i < length; i++) {
+      const s = Math.max(-1, Math.min(1, channelData[i]));
+      samples[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+    const lamejs: any = await import('lamejs');
+    const Mp3Encoder = lamejs.Mp3Encoder || (lamejs.default && lamejs.default.Mp3Encoder);
+    if (!Mp3Encoder) { console.log('[CONVERT_TO_MP3] lamejs Mp3Encoder پیدا نشد'); return blob; }
+    const encoder = new Mp3Encoder(1, sampleRate, 128);
+    const mp3Chunks: Uint8Array[] = [];
+    const blockSize = 1152;
+    for (let i = 0; i < samples.length; i += blockSize) {
+      const chunk = samples.subarray(i, i + blockSize);
+      const buf = encoder.encodeBuffer(chunk);
+      if (buf.length > 0) mp3Chunks.push(new Uint8Array(buf));
+    }
+    const flushBuf = encoder.flush();
+    if (flushBuf.length > 0) mp3Chunks.push(new Uint8Array(flushBuf));
+    const out = new Blob(mp3Chunks, { type: 'audio/mp3' });
+    console.log('[CONVERT_TO_MP3] OK — size:', out.size);
+    return out;
+  } catch (e: any) {
+    console.log('[CONVERT_TO_MP3_ERR]', e && e.message);
+    return blob;
+  }
+}
+
 export async function rubikaDownloadFile(token: string, fileId: string): Promise<{ ok: boolean; dataUri?: string; error?: string }> {
   const t = String(token || '').trim();
   if (!t) return { ok: false, error: 'توکن وارد نشده است' };
   if (!fileId) return { ok: false, error: 'file_id وارد نشده است' };
   try {
-    // طبق مستندات: download_file مستقیم با file_id
-    const res = await fetch(RUBIKA_BASE + '/' + t + '/downloadFile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file_id: fileId }),
-    });
-    if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };
-    const blob = await res.blob();
+    let __blob: any = null;
+    try {
+      const gf = await rubikaGetFile(t, fileId);
+      if (gf.ok && gf.download_url) {
+        console.log('[GETFILE_URL]', gf.download_url.substring(0, 80));
+        const resp = await fetch(gf.download_url);
+        if (resp.ok) __blob = await resp.blob();
+      }
+    } catch (e: any) { console.log('[GETFILE_FETCH_ERR]', e && e.message); }
+    if (!__blob) {
+      const res = await fetch(RUBIKA_BASE + '/' + t + '/downloadFile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_id: fileId }),
+      });
+      if (res.ok) __blob = await res.blob();
+    }
+    if (!__blob) return { ok: false, error: 'دانلود فایل ناموفق' };
+    let __finalBlob = __blob;
+    try { __finalBlob = await rubikaConvertToMp3(__blob); } catch {}
     const reader = new FileReader();
     return await new Promise((resolve) => {
-      reader.onloadend = () => {
-        const dataUri = String(reader.result || '');
-        resolve({ ok: true, dataUri });
-      };
+      reader.onloadend = () => resolve({ ok: true, dataUri: String(reader.result || '') });
       reader.onerror = () => resolve({ ok: false, error: 'FileReader error' });
-      reader.readAsDataURL(blob);
+      reader.readAsDataURL(__finalBlob);
     });
   } catch (e: any) {
     return { ok: false, error: e?.message || 'خطا در دانلود فایل' };

@@ -1450,7 +1450,7 @@ function RubikaChatView({ showToast, onClose }: any) {
         const __nl = [...messages, __nm];
         setMessages(__nl);
         await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(__nl));
-        setText('');
+        setText(''); __isAtBottomRef.current = true;
         return;
       }
       const __cmRaw = await AsyncStorage.getItem('@mizan_customer_chat_map');
@@ -1467,7 +1467,7 @@ function RubikaChatView({ showToast, onClose }: any) {
         const newList = [...messages, newMsg];
         setMessages(newList);
         await AsyncStorage.setItem('@mizan_chat_rubika_' + selectedChat.chatId, JSON.stringify(newList));
-        setText('');
+        setText(''); __isAtBottomRef.current = true;
         setReplyTarget(null);
       } else {
         try {
@@ -1496,7 +1496,17 @@ function RubikaChatView({ showToast, onClose }: any) {
   };
 
   // [AUDIO_CONVERT] تبدیل صدا به MP3 — ویندوز (ffmpeg.wasm) + گوشی (expo-av)
-  const __convertAudioToMp3 = async (audioUri: string): Promise<string> => { return audioUri; }; // خنثی‌سازی شده برای جلوگیری از کرش
+  const __convertAudioToMp3 = async (audioUri: string): Promise<string> => {
+    try {
+      const blob = await (await fetch(audioUri)).blob();
+      const { rubikaConvertToMp3 } = await import('./lib.assistant.rubika');
+      const mp3Blob = await rubikaConvertToMp3(blob);
+      return URL.createObjectURL(mp3Blob);
+    } catch (e: any) {
+      console.log('[AUDIO_CONVERT_ERR]', e && e.message);
+      return audioUri;
+    }
+  };
 
   const stopRecording = async () => {
     try {
@@ -1675,7 +1685,17 @@ function RubikaChatView({ showToast, onClose }: any) {
                           <Text style={{ color: '#64748b', fontSize: 8, textAlign: 'center', marginTop: 2 }}>🔍 برای بزرگ‌نمایی کلیک کنید</Text>
                         </TouchableOpacity>
                       ) : null}
-                    {__renderMedia(m)}
+                    {m.mediaUri ? (
+                    <View style={{ marginTop: 4 }}>
+                      {(m.mediaType === 'voice' || /voice|ogg|mp3|m4a/i.test(String(m.fileType || ''))) ? (
+                        <__VoicePlayButton uri={m.mediaUri} />
+                      ) : (
+                        <Image source={{ uri: m.mediaUri }} style={{ width: 160, height: 120, borderRadius: 6 }} resizeMode="cover" />
+                      )}
+                    </View>
+                  ) : null}
+                  {/* [MEDIA_URI_RENDER] */}
+                  {__renderMedia(m)}
                       {m.text ? <Text style={{ color: '#111', fontSize: 14 }}>{m.text}</Text> : null}
                       <Text style={{ color: '#64748b', fontSize: 9, textAlign: 'left', marginTop: 3 }}>{__tl}</Text>
                     </TouchableOpacity>
@@ -1741,6 +1761,58 @@ function RubikaChatView({ showToast, onClose }: any) {
   );
 }
 // [MEDIA_RENDER] نمایش media (تصویر/ویس) در چت
+// [VOICE_PLAYER] دکمه پخش ویس — expo-av
+function __VoicePlayButton({ uri }: { uri: string }) {
+  const [playing, setPlaying] = React.useState(false);
+  const soundRef = React.useRef<any>(null);
+  React.useEffect(() => {
+    return () => {
+      if (soundRef.current) {
+        try { soundRef.current.unloadAsync(); } catch {}
+      }
+    };
+  }, []);
+  const togglePlay = async () => {
+    try {
+      if (Platform.OS === 'web') {
+        // در وب/الکترون — از HTML5 Audio استفاده می‌کنیم (سازگارتر با dataUri)
+        if ((window as any).__mizanVoiceAudio) {
+          try { (window as any).__mizanVoiceAudio.pause(); } catch {}
+        }
+        const audio = new (window as any).Audio(uri);
+        (window as any).__mizanVoiceAudio = audio;
+        audio.onended = () => setPlaying(false);
+        await audio.play();
+        setPlaying(true);
+        return;
+      }
+      // در گوشی — expo-av
+      const { Audio } = await import('expo-av');
+      if (soundRef.current) {
+        if (playing) { await soundRef.current.pauseAsync(); setPlaying(false); }
+        else { await soundRef.current.playAsync(); setPlaying(true); }
+        return;
+      }
+      const { sound } = await Audio.Sound.createAsync({ uri }, { shouldPlay: true });
+      soundRef.current = sound;
+      setPlaying(true);
+      sound.setOnPlaybackStatusUpdate((st: any) => {
+        if (st.didJustFinish) {
+          setPlaying(false);
+          try { sound.unloadAsync(); } catch {}
+          soundRef.current = null;
+        }
+      });
+    } catch (e: any) { console.log('[VOICE_PLAY_ERR]', e && e.message); }
+  };
+  return (
+    <TouchableOpacity onPress={togglePlay} style={{ flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: '#e0f2fe', padding: 8, borderRadius: 8, marginTop: 4 }}>
+      <Ionicons name={playing ? 'pause-circle' : 'play-circle'} size={28} color="#0ea5e9" />
+      <Text style={{ color: '#0ea5e9', fontSize: 12, marginRight: 6 }}>{playing ? 'در حال پخش...' : 'پخش ویس'}</Text>
+    </TouchableOpacity>
+  );
+}
+
 function __renderMedia(m: any) {
   try {
     if (!m || !m.hasMedia || !m.mediaUri) return null;
